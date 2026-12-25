@@ -14,7 +14,8 @@
     "build:pages": "vite build apps/web --mode pages --base ./ --outDir dist-pages --emptyOutDir",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test",
+    "build:test": "vite build apps/web --outDir dist-test --emptyOutDir",
+    "test:e2e": "npm run build:test && playwright test",
     "db:generate": "drizzle-kit generate --config apps/api/drizzle.config.ts"
   },
   "devDependencies": {

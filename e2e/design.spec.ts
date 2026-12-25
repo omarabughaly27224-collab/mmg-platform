@@ -1,0 +1,79 @@
+import { expect, type Page, test } from '@playwright/test'
+
+const pass = 'Test-' + crypto.randomUUID()
+const figure = (page: Page, term: string) => page.locator('.figs > div', { has: page.locator('dt', { hasText: term }) }).locator('dd').first()
+async function api(page: Page, method: string, url: string, body?: object) {
+  const r = await page.evaluate(async ([m, u, b]) => { const r = await fetch(u, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b || undefined }); return { ok: r.ok, data: await r.json() } }, [method, url, body ? JSON.stringify(body) : ''] as const)
+  expect(r.ok, url + JSON.stringify(r.data)).toBe(true)
+  return r.data
+}
+/** Share of the 3D picture that is not the plain background */
+const drawn = (page: Page) => page.getByTestId('scene').screenshot().then(async png => page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - 223) + Math.abs(d[k + 1] - 231) + Math.abs(d[k + 2] - 238) > 24) n++; return n / (d.length / 4) }, 'data:image/png;base64,' + png.toString('base64')))
+
+test('generate, simulate, change, compare, price and approve', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', m => m.type() === 'error' && !/401/.test(m.text()) && errors.push(m.text())); page.on('pageerror', e => errors.push(e.message))
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await page.goto('/')
+  await api(page, 'POST', '/api/v1/setup', { name: 'Admin', email: 'a@test.example', password: pass })
+  await api(page, 'POST', '/api/auth/sign-in/email', { email: 'a@test.example', password: pass })
+  const roles = await api(page, 'GET', '/api/v1/roles')
+  for (const [email, role] of [['pm@test.example', 'Project Manager'], ['fin@test.example', 'Financial Analyst'], ['ceo@test.example', 'Executive Management']]) await api(page, 'POST', '/api/v1/users', { name: role, email, password: pass, roleId: roles.find((r: { name: string }) => r.name === role).id })
+  const as = async (who: string) => { await api(page, 'POST', '/api/auth/sign-in/email', { email: who + '@test.example', password: pass }) }
+  await as('pm')
+  const { id } = await api(page, 'POST', '/api/v1/projects', { code: 'DSN1', name: 'برج اختبار', type: 'residential', stage: 'design' })
+  await page.goto('/#designs/' + id); await page.reload()
+  await expect(page.getByText('أضف الأرض أولًا')).toBeVisible()
+  await api(page, 'PUT', `/api/v1/projects/${id}/site`, { version: 0, input: { points: [[0, 0], [30, 0], [30, 25], [0, 25]], sides: [3, 2, 2, 2].map((setback, i) => ({ street: !i, streetWidth: i ? null : 14, setback })), statedArea: null, north: 0, usage: 'residential', rules: { coverage: 60, far: null, maxFloors: 5, maxHeight: 18, groundHeight: 4, floorHeight: 3, areaPerParking: null, source: 'x', notes: '' } } })
+  await page.reload()
+  await page.getByRole('button', { name: 'ولّد 4 مقترحات' }).click()
+  await expect(page.locator('.card')).toHaveCount(4)
+
+  await page.getByLabel('مقارنة').nth(0).check(); await page.getByLabel('مقارنة').nth(1).check()
+  await expect(page.getByRole('row', { name: /المساحة البيعية NSA/ })).toBeVisible()
+  await page.getByRole('link', { name: 'أقصى استغلال للأرض' }).first().click()
+
+  // 750 m² plot at 60% = 450 m² a floor, five floors
+  await expect(figure(page, 'GFA')).toHaveText('2,250 m²')
+  await expect(page.locator('.scene canvas')).toBeVisible()
+  await expect.poll(() => drawn(page)).toBeGreaterThan(0.2)
+  const parts = () => page.getByTestId('scene').getAttribute('data-parts').then(Number), before = await parts()
+  await page.getByLabel('أدوار فوق الأرض').fill('7')
+  await expect(figure(page, 'GFA')).toHaveText('3,150 m²'); await expect(figure(page, 'الارتفاع')).toHaveText('22 m')
+  await expect(page.getByText('عدد الأدوار 7 أكبر من الحد 5.')).toBeVisible()
+  await expect.poll(parts).toBeGreaterThan(before)
+  await page.getByLabel('أدوار فوق الأرض').fill('4')
+  await page.getByLabel('افتح دورًا').selectOption({ label: 'الدور 2' }); await expect.poll(parts).toBeLessThan(before)
+
+  // edit the shape by hand: drag one corner of the plan
+  await page.getByRole('button', { name: 'عدّل الشكل يدويًا' }).click()
+  const corner = page.getByRole('button', { name: /^الركن 1,/ }); await corner.scrollIntoViewIfNeeded()
+  const box = (await corner.boundingBox())!, gfa = await figure(page, 'GFA').textContent()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + 60, box.y - 40, { steps: 5 }); await page.mouse.up()
+  await expect(figure(page, 'GFA')).not.toHaveText(gfa!)
+  await page.getByRole('button', { name: 'عد إلى الشكل التلقائي' }).click()
+  await expect(figure(page, 'GFA')).toHaveText('1,800 m²')
+  await page.getByRole('tab', { name: 'الواجهة' }).click(); await expect(page.getByRole('img', { name: /^الواجهة/ })).toBeVisible()
+  await page.getByRole('button', { name: 'حفظ', exact: true }).click()
+  await expect(page.getByText('الإصدار 2.')).toBeVisible()
+  await page.getByRole('tab', { name: 'الإصدارات' }).click(); await expect(page.getByText('أدوار فوق الأرض: 5 ← 4')).toBeVisible()
+  const link = page.url()
+
+  await as('fin'); await page.goto(link); await page.reload()
+  await page.getByRole('tab', { name: 'المالية' }).click()
+  await expect(page.getByText('لن يظهر الربح قبل إدخال:')).toBeVisible()
+  for (const [k, v] of [['ثمن الأرض', '1000000'], ['إنشاء المتر فوق الأرض', '1000'], ['تشطيب المتر البيعي', '0'], ['احتياطي (%)', '0'], ['تصميم وتراخيص (%)', '0'], ['تسويق (% من الإيراد)', '0'], ['تكاليف أخرى', '0'], ['سعر متر الوحدات', '5000']]) await page.getByLabel(k, { exact: true }).fill(v)
+  await expect(figure(page, 'إجمالي التكلفة')).toHaveText(/^2,(799,9..|800,0..) EGP$/)
+  await page.getByRole('button', { name: 'حفظ الأرقام المالية' }).click()
+  await expect(page.getByRole('button', { name: 'حفظ الأرقام المالية' })).toBeDisabled()
+
+  await as('pm'); await page.goto(link); await page.reload()
+  await page.getByRole('tab', { name: 'المراجعة' }).click(); await page.getByRole('button', { name: 'أرسل للمراجعة' }).click()
+  await expect(page.getByText('قيد المراجعة ولا يمكن')).toBeVisible(); await expect(page.getByLabel('أدوار فوق الأرض')).toBeDisabled()
+  await as('ceo'); await page.goto(link); await page.reload()
+  await page.getByRole('tab', { name: 'المراجعة' }).click(); await page.getByRole('button', { name: 'سجل القرار' }).click()
+  await expect(page.locator('h1 .tag')).toHaveText('معتمد')
+
+  for (const width of [360, 1366]) { await page.setViewportSize({ width, height: 800 }); for (const tab of ['ثلاثي الأبعاد', 'المسقط', 'المالية', 'الإصدارات']) { await page.getByRole('tab', { name: tab }).click(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tab} at ${width}`).toBe(true) } }
+  expect(errors).toEqual([])
+})

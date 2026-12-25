@@ -4,6 +4,7 @@ import { type AuditEntry, FEATURES, PERMISSIONS, type Permission, type Project, 
 import './style.css'
 import { type Key, lang, setLang, t } from './text.ts'
 import { api, asset, Cancel, Dialog, errorText, Field, Form, Head, Loaded, LOCAL, Options, useLoad } from './ui.tsx'
+import { DesignPage, Designs } from './design.tsx'
 import { Site } from './site.tsx'
 
 type Me = { id: string; name: string; email: string; role: string; permissions: Permission[] }
@@ -20,7 +21,7 @@ function Projects({ me }: { me: Me }) {
       return !all.length ? <div className="empty"><p>{t(can ? 'noProjectsAdd' : 'noProjects')}</p></div> : <>
         <input className="search" type="search" aria-label={t('search')} placeholder={t('search')} value={q} onChange={e => setQ(e.target.value)} />
         {list.length ? <div className="scroll"><table><thead><tr>{(['code', 'name', 'location', 'type', 'stage', 'status'] as const).map(k => <th key={k}>{t(k)}</th>)}{(can || plots) && <th />}</tr></thead>
-          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{(can || plots) && <td><div className="acts">{plots && <a className="btn" href={'#site/' + x.id} aria-label={`${t('plot')} ${x.name}`}>{t('plot')}</a>}{can && <button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button>}</div></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
+          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{(can || plots) && <td><div className="acts">{plots && <a className="btn" href={'#site/' + x.id} aria-label={`${t('plot')} ${x.name}`}>{t('plot')}</a>}{plots && <a className="btn" href={'#designs/' + x.id} aria-label={`${t('designs')} ${x.name}`}>{t('designs')}</a>}{can && <button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button>}</div></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
       </>
     }}</Loaded>
     {open && <Dialog title={p ? 'edit' : 'newProject'} onClose={close}><Form submit="save" extra={<Cancel onClick={close} />} onSend={async d => { await (p ? api('PATCH', '/projects/' + p.id, { ...d, version: p.version }) : api('POST', '/projects', d)); close(); s.load() }}>
@@ -115,8 +116,8 @@ function App() {
   if (error !== undefined) return <main><p className="err" role="alert">{errorText(error)}</p><button className="btn" onClick={start}>{t('retry')}</button></main>
   if (me === undefined) return <main role="status">{t('loading')}</main>
   if (!me) return <Gate setup={setup} onIn={start} toggle={toggle} />
-  const pages = PAGES.filter(p => (!LOCAL || p.key === 'projects') && (!p.need || me.permissions.includes(p.need))), plot = hash.startsWith('site/') && me.permissions.includes('designs:view') ? hash.slice(5) : '', page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
+  const pages = PAGES.filter(p => (!LOCAL || p.key === 'projects') && (!p.need || me.permissions.includes(p.need))), [, sub, plot] = me.permissions.includes('designs:view') && /^(site|designs|design)\/([\w-]+)$/.exec(hash) || ['', '', ''], page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
   return <div className="shell"><aside className="side"><img src={asset('logo.png')} alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}</a>)}</nav>
-    <div className="me">{LOCAL ? <a href={EDITION}>GitHub</a> : <><b>{me.name}</b><span>{roleName(me.role)}</span></>}<br />{toggle}{!LOCAL && <button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button>}</div></aside><main key={plot || page.key}>{LOCAL && <p className="note">{t('localNote')}</p>}{plot ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : <Page me={me} />}</main></div>
+    <div className="me">{LOCAL ? <a href={EDITION}>GitHub</a> : <><b>{me.name}</b><span>{roleName(me.role)}</span></>}<br />{toggle}{!LOCAL && <button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button>}</div></aside><main key={sub + plot || page.key}>{LOCAL && <p className="note">{t('localNote')}</p>}{sub === 'site' ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : sub === 'designs' ? <Designs id={plot} me={me} /> : sub === 'design' ? <DesignPage id={plot} me={me} /> : <Page me={me} />}</main></div>
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

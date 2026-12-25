@@ -17,6 +17,7 @@ describe('generator', () => {
       expect(g.map(x => x.strategy)).toEqual(['max', 'premium', 'usage', 'court'])
       for (const x of g) expect(x.model.issues.filter(i => i.level !== 'check'), `${x.strategy} ${usage}`).toEqual([])
       g.forEach((a, i) => g.slice(i + 1).forEach(b => expect(differ(a.model, b.model)).toBe(true)))
+      for (const x of g) expect(x.model.issues.map(i => i.code), x.strategy).not.toContain('thin_neck')
       const nsa = g.map(x => x.model.areas.nsa)
       expect(nsa[0]).toBeGreaterThan(Math.max(...nsa) * 0.99) // the first strategy is about sellable area
     }

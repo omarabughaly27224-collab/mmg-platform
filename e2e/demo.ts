@@ -1,8 +1,10 @@
 // Demo copy: in memory only, gone when it stops. Never uses the real data folder.
+import { fileURLToPath } from 'node:url'
 import { buildApp } from '../apps/api/src/app.ts'
 import { openDb } from '../apps/api/src/db.ts'
 
 export const demo = { name: 'Demo Admin', email: 'admin@demo.example', password: 'Demo-only-2026' }
+process.env.WEB_DIST ??= fileURLToPath(new URL('../apps/web/dist-test', import.meta.url))
 const port = Number(process.env.PORT ?? 4199), baseURL = `http://localhost:${port}`
 const { db } = await openDb()
 const app = buildApp(db, { secret: crypto.randomUUID() + crypto.randomUUID(), baseURL })
@@ -26,6 +28,7 @@ if (process.env.EMPTY !== '1') {
     points: [[0, 0], [30, 0], [30, 18], [18, 18], [18, 32], [0, 32]], sides, statedArea: null, north: 20, usage: 'mixed',
     rules: { coverage: 60, far: 3, maxFloors: 5, maxHeight: 18, groundHeight: 4, floorHeight: 3, areaPerParking: 120, source: 'Demo: أرقام تجريبية وليست اشتراطات حقيقية', notes: '' },
   } }, pm)
+  await call('POST', `/api/v1/projects/${last}/generate`, { names: { max: 'Demo: أقصى استغلال', premium: 'Demo: وحدات فاخرة', usage: 'Demo: كفاءة', court: 'Demo: ساحة ركنية' } }, pm)
 }
 await app.listen({ port, host: '127.0.0.1' })
 console.log('Demo: ' + baseURL)

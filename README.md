@@ -1,10 +1,10 @@
 # MMG platform
 
-Milestones M0 and M1. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
+Milestones M0 to M3, and the rule-based part of M4. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
 
 ## Open online
 
-https://omarabughaly27224-collab.github.io/mmg-platform/ is the browser edition: projects, plots and calculations, saved only in the visitor's own browser. It has no accounts and no shared data. The full platform below needs a server.
+https://omarabughaly27224-collab.github.io/mmg-platform/ is the browser edition: projects, plots, 3D designs and finance, saved only in the visitor's own browser. It has no accounts and no shared data. The full platform below needs a server.
 
 ## Run the full platform
 
@@ -39,7 +39,7 @@ The browser test uses the installed Google Chrome.
 | Path | Purpose |
 | --- | --- |
 | `packages/schema` | Input rules, permission list and feature labels, shared by both apps |
-| `packages/engine` | Site geometry, used by both apps |
+| `packages/engine` | Site, building, finance and proposal calculations, used by both apps |
 | `apps/api` | Server, database tables and migrations |
 | `apps/web` | Screens |
 | `e2e` | Browser test and demo |

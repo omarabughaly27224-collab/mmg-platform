@@ -9,6 +9,7 @@ export type Opening = { side: number; level: number; from: number; width: number
 export type Areas = { footprint: number; coverage: number; gfa: number; basement: number; bua: number; nsa: number; efficiency: number; far: number; height: number; units: number; shops: number; parking: number; parkingNeeded: number | null }
 export type Model = { site: SiteResult; issues: Issue[]; valid: boolean; footprint: Point[]; sides: number[]; floors: Floor[]; openings: Opening[]; areas: Areas; axis: number }
 
+const MIN_WIDTH = 6 // metres; narrower links between two parts of a building are flagged
 const toInt = (q: Point[]) => q.map(([x, y]) => ({ x: Math.round(x * SCALE), y: Math.round(y * SCALE) }))
 const fromInt = (r: { x: number; y: number }[][]) => r.map(q => q.map((o): Point => [o.x / SCALE, o.y / SCALE]))
 const ccw = (q: Point[]) => signedArea(q) < 0 ? [...q].reverse() : q
@@ -89,6 +90,8 @@ export function buildModel(input: SiteInput, b: BuildingInput): Model {
   const outside = areaOf(cutOut([footprint], site.buildable))
   if (outside > 0.05) issues.push({ level: 'conflict', code: 'outside_land', values: { area: outside } })
 
+  // Shrinking by half the least width splits a building that is joined by a thin neck
+  if (buildableLand(footprint, footprint.map(() => MIN_WIDTH / 2)).filter(q => signedArea(q) > 1).length > 1) issues.push({ level: 'check', code: 'thin_neck', values: { width: MIN_WIDTH } })
   const typical = layout(footprint, b, b.units, 'unit', issues), groundIssues: Issue[] = []
   const ground = b.groundUse === 'units' ? typical.spaces : layout(footprint, b, b.groundUse === 'shops' ? b.shops : 1, 'shop', groundIssues).spaces.map((x): Space => b.groundUse === 'services' && x.kind === 'shop' ? { ...x, kind: 'services', number: 0 } : x)
   if (b.groundUse === 'shops') issues.push(...groundIssues.filter(x => x.code !== 'core_does_not_fit').map(x => ({ ...x, code: x.code.replace('unit_', 'shop_') })))

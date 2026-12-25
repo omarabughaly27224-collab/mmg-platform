@@ -68,6 +68,12 @@ describe('one input change updates everything that depends on it', () => {
   })
 })
 
+test('two blocks joined by a thin neck are flagged, a normal L is not', () => {
+  const s = site(rect(40, 40)), neck = (w: number): [number, number][] => [[0, 0], [15, 0], [15, 8], [25, 8], [25, 0], [40, 0], [40, 20], [25, 20], [25, 8 + w], [15, 8 + w], [15, 20], [0, 20]]
+  expect(codes(s, base({ outline: neck(3) }))).toContain('thin_neck'); expect(codes(s, base({ outline: neck(7) }))).not.toContain('thin_neck')
+  expect(codes(site(L), base())).not.toContain('thin_neck')
+})
+
 test('every broken limit is named', () => {
   const p = rect(30, 20)
   expect(codes(site(p, 0, { coverage: 60, maxFloors: 4, maxHeight: 15, far: 2, areaPerParking: 100 }), base({ outline: rect(30, 20) as [number, number][] })).sort()).toEqual(['over_coverage', 'over_far', 'over_floors', 'over_height', 'short_parking'])

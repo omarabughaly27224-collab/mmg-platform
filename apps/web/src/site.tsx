@@ -7,7 +7,7 @@ import { api, errorText, Field, Form, Head, Loaded, Options, useLoad } from './u
 type Saved = { name: string; input: SiteInput | null; version: number }
 type Side = SiteInput['sides'][number]
 const plain: Side = { street: false, streetWidth: null, setback: 0 }
-const fmt = (n: number, d = 2) => n.toLocaleString('en-US', { maximumFractionDigits: d })
+export const fmt = (n: number, d = 2) => n.toLocaleString('en-US', { maximumFractionDigits: d })
 const round = (n: number, step = 0.01) => Math.round(n / step) * step
 const tidy = ([x, y]: Point): Point => [+x.toFixed(4), +y.toFixed(4)]
 
@@ -17,11 +17,21 @@ const start = (points: Point[]): SiteInput => ({
 })
 
 /** Number box that keeps what is being typed, and passes on only values inside the range. */
-function Num({ value, onSet, min = 0, max, label, step = 'any', whole }: { value: number | null; onSet: (n: number | null) => void; min?: number; max: number; label?: string; step?: string; whole?: boolean }) {
+export function Num({ value, onSet, min = 0, max, label, step = 'any', whole }: { value: number | null; onSet: (n: number | null) => void; min?: number; max: number; label?: string; step?: string; whole?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null)
   const ok = (s: string) => s === '' || (Number.isFinite(+s) && +s >= min && +s <= max && (!whole || Number.isInteger(+s)))
   return <input type="number" inputMode="decimal" dir="ltr" step={step} min={min} max={max} aria-label={label} aria-invalid={draft !== null && !ok(draft)} value={draft ?? (value === null ? '' : +value.toFixed(3))}
     onChange={e => { const s = e.target.value; setDraft(s); if (ok(s) && !e.target.validity.badInput) onSet(s === '' ? null : +s) }} onBlur={() => setDraft(null)} />
+}
+
+/** Asks before leaving a page that has unsaved changes */
+export function useGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    const leave = (e: BeforeUnloadEvent) => e.preventDefault(), link = (e: MouseEvent) => { if ((e.target as Element).closest('a[href^="#"]') && !confirm(t('leave'))) { e.preventDefault(); e.stopPropagation() } }
+    addEventListener('beforeunload', leave); addEventListener('click', link, true)
+    return () => { removeEventListener('beforeunload', leave); removeEventListener('click', link, true) }
+  }, [dirty])
 }
 
 /** Changes one side's length. Square corners stay square: the next side moves as a whole. */
@@ -52,11 +62,10 @@ function Editor({ id, saved, canEdit }: { id: string; saved: Saved; canEdit: boo
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).matches('input,textarea,select')) return; if (e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); undo() } else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) { e.preventDefault(); redo() } }
-    const leave = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault() }
-    const link = (e: MouseEvent) => { if (dirty && (e.target as HTMLElement).closest('a[href^="#"]') && !confirm(t('leave'))) { e.preventDefault(); e.stopPropagation() } }
-    addEventListener('keydown', key); addEventListener('beforeunload', leave); addEventListener('click', link, true)
-    return () => { removeEventListener('keydown', key); removeEventListener('beforeunload', leave); removeEventListener('click', link, true) }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
   })
+  useGuard(dirty)
   async function save() {
     if (!input) return
     setBusy(true); setError(undefined)
@@ -72,7 +81,7 @@ function Editor({ id, saved, canEdit }: { id: string; saved: Saved; canEdit: boo
   const removePoint = (i: number) => { if (n > 3) { change({ ...input, points: input.points.toSpliced(i, 1), sides: input.sides.toSpliced(i, 1) }); setSide(undefined) } }
 
   return <>
-    <Title name={saved.name}>{canEdit && <div className="acts"><button className="btn" onClick={undo} disabled={!past.length}>{t('undo')}</button><button className="btn" onClick={redo} disabled={!future.length}>{t('redo')}</button><button className="btn main" onClick={save} disabled={busy || !dirty || !result.valid}>{t('save')}</button></div>}</Title>
+    <Title name={saved.name}>{canEdit && <div className="acts"><button className="btn" onClick={undo} disabled={!past.length}>{t('undo')}</button><button className="btn" onClick={redo} disabled={!future.length}>{t('redo')}</button><button className="btn main" onClick={save} disabled={busy || !dirty || !result.valid}>{t('save')}</button></div>}{!dirty && base.version > 0 && <a className="btn main" href={'#designs/' + id}>{t('toDesigns')}</a>}</Title>
     {error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}
     <p className={done ? 'ok' : 'mut'} role="status">{t(done ? 'saved' : dirty ? 'unsaved' : canEdit ? 'plotHint' : 'readOnly')}</p>
     <div className="plot">
@@ -124,15 +133,15 @@ function NewPlot({ onReady }: { onReady: (p: Point[]) => void }) {
 
 type View = { x: number; y: number; w: number; h: number }
 /** Pointer position in metres. The drawing's Y axis points up. */
-function toMetres(svg: SVGSVGElement, e: { clientX: number; clientY: number }): Point { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse()); return [p.x, -p.y] }
-const snap = ([x, y]: Point): Point => [round(x, 0.1), round(y, 0.1)]
+export function toMetres(svg: SVGSVGElement, e: { clientX: number; clientY: number }): Point { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse()); return [p.x, -p.y] }
+export const snap = ([x, y]: Point): Point => [round(x, 0.1), round(y, 0.1)]
 /** Metres covered by one screen pixel, so handles and text keep their size */
-function usePixel(v: View) {
+export function usePixel(v: View) {
   const ref = useRef<SVGSVGElement>(null), [px, setPx] = useState(600)
   useEffect(() => { const el = ref.current!, ro = new ResizeObserver(() => setPx(Math.max(1, Math.min(el.clientWidth, el.clientHeight * v.w / v.h)))); ro.observe(el); return () => ro.disconnect() }, [v.w, v.h])
   return [ref, v.w / px] as const
 }
-function Grid({ v, k }: { v: View; k: number }) {
+export function Grid({ v, k }: { v: View; k: number }) {
   const step = [1, 5, 10, 50, 100, 500, 1000].find(s => s / k > 14) ?? 5000, lines = (from: number, size: number) => Array.from({ length: Math.ceil(size / step) + 1 }, (_, i) => (Math.floor(from / step) + i) * step)
   return <g stroke="#dedede" strokeWidth={k}>{lines(v.x, v.w).map(x => <path key={'x' + x} d={`M${x} ${v.y}v${v.h}`} />)}{lines(v.y, v.h).map(y => <path key={'y' + y} d={`M${v.x} ${y}h${v.w}`} />)}
     <text x={v.x + 10 * k} y={v.y + v.h - 10 * k} fontSize={13 * k} fill="#5c5c5c" stroke="none" direction="ltr">{t('gridSize')} {step} m</text></g>
