@@ -1,3 +1,5 @@
+import { buildModel, defaultBuilding } from '@mmg/engine'
+import { emptyFinance, type SiteInput } from '@mmg/schema'
 import { count, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { buildApp } from '../src/app.ts'
@@ -78,6 +80,9 @@ describe('permissions', () => {
     'GET /api/v1/roles': 'users:manage', 'POST /api/v1/roles': 'users:manage', 'PATCH /api/v1/roles/:id': 'users:manage',
     'GET /api/v1/projects': 'projects:view', 'POST /api/v1/projects': 'projects:edit', 'PATCH /api/v1/projects/:id': 'projects:edit',
     'GET /api/v1/projects/:id/site': 'designs:view', 'PUT /api/v1/projects/:id/site': 'designs:edit',
+    'GET /api/v1/projects/:id/proposals': 'designs:view', 'POST /api/v1/projects/:id/proposals': 'designs:edit', 'POST /api/v1/projects/:id/generate': 'designs:edit',
+    'GET /api/v1/proposals/:id': 'designs:view', 'PUT /api/v1/proposals/:id': 'designs:edit', 'GET /api/v1/proposals/:id/versions': 'designs:view', 'POST /api/v1/proposals/:id/restore': 'designs:edit',
+    'PUT /api/v1/proposals/:id/finance': 'finance:edit', 'POST /api/v1/proposals/:id/submit': 'designs:edit', 'POST /api/v1/proposals/:id/decision': 'proposals:approve',
     'GET /api/v1/audit': 'audit:view',
   }
   test('the list of routes is complete', () =>
@@ -218,6 +223,74 @@ describe('plots', () => {
     const other = (await call('POST', '/api/v1/projects', { as: 'Project Manager', body: sample('RACE') })).json().id
     const r = await Promise.all([put({ input: plot(), version: 0 }, 'Architect', other), put({ input: plot(30), version: 0 }, 'Project Manager', other)])
     expect(r.map(x => x.statusCode).sort()).toEqual([200, 409])
+  })
+})
+
+describe('designs, money and approval', () => {
+  const PM = 'Project Manager', site = {
+    points: [[0, 0], [30, 0], [30, 25], [0, 25]], sides: [3, 2, 2, 2].map((setback, i) => ({ street: i === 0, streetWidth: i ? null : 14, setback })), statedArea: null, north: 0, usage: 'residential',
+    rules: { coverage: 65, far: null, maxFloors: 5, maxHeight: 18, groundHeight: 4, floorHeight: 3, areaPerParking: null, source: 'x', notes: '' },
+  } as SiteInput
+  const building = { ...defaultBuilding(site), units: 4 }, u = (p: string) => '/api/v1/proposals/' + pid + p
+  let project = '', pid = ''
+  const save = (over: object, version: number, as = 'Architect') => call('PUT', u(''), { as, body: { name: 'Design A', building: { ...building, ...over }, version } })
+  const money = (over: object, version: number, as = 'Financial Analyst') => call('PUT', u('/finance'), { as, body: { input: { ...emptyFinance(), values: { ...emptyFinance().values, land: 1e6, buildAbove: 1000, finishing: 0, contingency: 0, design: 0, marketing: 0, other: 0, priceUnit: 5000, ...over } }, version } })
+  beforeAll(async () => { cookies['Financial Analyst'] = cookieOf(await signIn(mail('Financial Analyst'), passwords['Financial Analyst'])) })
+  test('a design needs a plot, and is calculated by the server', async () => {
+    project = (await call('POST', '/api/v1/projects', { as: PM, body: sample('DSGN') })).json().id
+    const url = `/api/v1/projects/${project}/proposals`, body = { name: 'Design A', building }
+    expect((await call('POST', url, { as: 'Architect', body })).json()).toEqual({ error: 'no_plot' })
+    await call('PUT', `/api/v1/projects/${project}/site`, { as: PM, body: { input: site, version: 0 } })
+    const r = await call('POST', url, { as: 'Architect', body })
+    expect(r.statusCode).toBe(201); expect(r.json()).toMatchObject({ version: 1, status: 'draft', origin: 'human', plotChanged: false }); expect(r.json().areas).toEqual(buildModel(site, building).areas)
+    pid = r.json().id
+    expect((await call('POST', url, { as: 'Architect', body: { ...body, building: { ...building, outline: [[0, 0], [9, 9], [9, 0], [0, 9]] } } })).json()).toEqual({ error: 'design_invalid' })
+  })
+  test('money is hidden from people without the finance permission, everywhere', async () => {
+    expect((await money({}, 0)).statusCode).toBe(200)
+    for (const url of [u(''), `/api/v1/projects/${project}/proposals`]) {
+      expect((await call('GET', url, { as: 'Architect' })).body).not.toContain('priceUnit')
+      expect((await call('GET', url, { as: 'Reviewer' })).body).toContain('priceUnit')
+    }
+    const f = (await call('GET', u(''), { as: PM })).json(), a = f.areas
+    expect(f.finance.result.profit).toBeCloseTo(a.nsa * 5000 - a.gfa * 1000 - 1e6, 0)
+  })
+  test('each save is a new version, and restoring adds one more', async () => {
+    expect((await save({ floors: 4 }, 1)).json()).toMatchObject({ version: 2 }); expect((await save({ floors: 3 }, 1)).json()).toEqual({ error: 'changed_by_other' })
+    const r = (await call('POST', u('/restore'), { as: 'Architect', body: { to: 1, version: 2 } })).json()
+    expect(r).toMatchObject({ version: 3, building: { floors: building.floors } })
+    const v = (await call('GET', u('/versions'), { as: 'Reviewer' })).json()
+    expect(v.map((x: { version: number; restoredFrom: number | null; building: { floors: number } }) => [x.version, x.restoredFrom, x.building.floors])).toEqual([[3, 1, building.floors], [2, null, 4], [1, null, building.floors]])
+  })
+  test('an old design keeps its plot until told otherwise', async () => {
+    await call('PUT', `/api/v1/projects/${project}/site`, { as: PM, body: { input: { ...site, rules: { ...site.rules, coverage: 50 } }, version: 1 } })
+    expect((await call('GET', u(''), { as: 'Architect' })).json()).toMatchObject({ plotChanged: true, site: { rules: { coverage: 65 } } })
+    const r = (await call('PUT', u(''), { as: 'Architect', body: { name: 'Design A', building, version: 3, useLatestPlot: true } })).json()
+    expect(r).toMatchObject({ version: 4, plotChanged: false }); expect(r.areas.footprint).toBeCloseTo(375, 1)
+  })
+  test('submit, own work refused, return needs a reason, then approve', async () => {
+    const decide = (decision: string, as: string, comment = '') => call('POST', u('/decision'), { as, body: { decision, comment, version: 4 } }), submit = () => call('POST', u('/submit'), { as: 'Architect', body: { version: 4 } })
+    expect((await decide('approved', 'Reviewer')).json()).toEqual({ error: 'wrong_status' })
+    expect((await submit()).json().status).toBe('submitted'); expect((await submit()).json()).toEqual({ error: 'wrong_status' })
+    expect((await save({}, 4)).json()).toEqual({ error: 'under_review' }); expect((await money({}, 1)).json()).toEqual({ error: 'under_review' })
+    expect((await decide('returned', 'Reviewer')).statusCode).toBe(400)
+    expect((await decide('returned', 'Reviewer', 'Fewer units')).json().status).toBe('returned')
+    await submit(); expect((await decide('approved', 'Reviewer')).json().status).toBe('approved')
+    expect((await call('GET', u(''), { as: 'Reviewer' })).json().reviews.map((x: { decision: string }) => x.decision)).toEqual(['approved', 'returned'])
+    await call('PATCH', '/api/v1/roles/' + roleIds.Reviewer, { as: 'admin', body: { name: 'Reviewer', permissions: ['projects:view', 'designs:edit', 'finance:view', 'proposals:approve'] } })
+    // changing it starts a new draft; someone who edited it cannot approve it
+    expect((await save({ floors: 4 }, 4, 'Reviewer')).json()).toMatchObject({ version: 5, status: 'draft' })
+    await call('POST', u('/submit'), { as: 'Architect', body: { version: 5 } })
+    expect((await call('POST', u('/decision'), { as: 'Reviewer', body: { decision: 'approved', comment: '', version: 5 } })).json()).toEqual({ error: 'own_work' })
+  })
+  test('the generator saves four drafts, and changing one is recorded as modified', async () => {
+    const r = await call('POST', `/api/v1/projects/${project}/generate`, { as: 'Architect', body: { names: { max: 'M1', premium: 'M2', usage: 'M3', court: 'M4' } } })
+    expect(r.json().map((x: { strategy: string; origin: string }) => x.strategy + x.origin)).toEqual(['maxrules', 'premiumrules', 'usagerules', 'courtrules'])
+    const x = r.json()[0]
+    expect((await call('PUT', '/api/v1/proposals/' + x.id, { as: 'Architect', body: { name: x.name, building: { ...x.building, floors: 3 }, version: 1 } })).json().origin).toBe('modified')
+  })
+  test('saved versions and reviews cannot be rewritten in the database', async () => {
+    for (const table of [t.proposalVersion, t.financeVersion, t.review]) await expect(db.delete(table)).rejects.toThrow()
   })
 })
 

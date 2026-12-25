@@ -1,5 +1,5 @@
 import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import type { SiteInput } from '@mmg/schema'
+import type { BuildingInput, FinanceInput, Origin, ProposalStatus, SiteInput } from '@mmg/schema'
 
 const now = (n: string) => timestamp(n, { withTimezone: true }).notNull().defaultNow()
 
@@ -75,6 +75,33 @@ export const site = pgTable('sites', {
   version: integer('version').notNull().default(1),
   updatedAt: now('updated_at'),
 })
+
+export const proposal = pgTable('proposals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  projectId: uuid('project_id').notNull().references(() => project.id),
+  name: text('name').notNull(),
+  origin: text('origin').$type<Origin>().notNull(),
+  strategy: text('strategy'),
+  status: text('status').$type<ProposalStatus>().notNull().default('draft'),
+  version: integer('version').notNull().default(1),
+  financeVersion: integer('finance_version').notNull().default(0),
+  submittedBy: text('submitted_by'),
+  updatedAt: now('updated_at'),
+}, t => [index('proposals_project').on(t.projectId)])
+const author = { by: text('by').notNull(), byEmail: text('by_email').notNull(), at: now('at') }
+/** Complete snapshots that never change. The plot is copied, so an old design keeps the plot it was made for. */
+export const proposalVersion = pgTable('proposal_versions', {
+  proposalId: uuid('proposal_id').notNull().references(() => proposal.id), version: integer('version').notNull(),
+  site: jsonb('site').$type<SiteInput>().notNull(), building: jsonb('building').$type<BuildingInput>().notNull(), restoredFrom: integer('restored_from'), ...author,
+}, t => [primaryKey({ columns: [t.proposalId, t.version] })])
+export const financeVersion = pgTable('finance_versions', {
+  proposalId: uuid('proposal_id').notNull().references(() => proposal.id), version: integer('version').notNull(), input: jsonb('input').$type<FinanceInput>().notNull(), ...author,
+}, t => [primaryKey({ columns: [t.proposalId, t.version] })])
+export const review = pgTable('reviews', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  proposalId: uuid('proposal_id').notNull().references(() => proposal.id), version: integer('version').notNull(), financeVersion: integer('finance_version').notNull(),
+  decision: text('decision').$type<'approved' | 'returned' | 'rejected'>().notNull(), comment: text('comment').notNull(), ...author,
+}, t => [index('reviews_proposal').on(t.proposalId)])
 
 // Add-only: a trigger in the migrations refuses UPDATE, DELETE and TRUNCATE.
 // No foreign key to users, and the e-mail is copied, so a record never changes with the user.

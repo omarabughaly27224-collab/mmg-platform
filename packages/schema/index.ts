@@ -54,6 +54,7 @@ export const siteInput = z.strictObject({
 })
 export type SiteInput = z.infer<typeof siteInput>
 
+
 export const GROUND_USES = ['units', 'shops', 'services'] as const
 export const buildingInput = z.strictObject({
   /** Share of the largest footprint the limits allow, in percent. Ignored when `outline` is set */
@@ -78,6 +79,31 @@ export const buildingInput = z.strictObject({
   bay: z.number().min(1).max(12), // distance between window centres
 })
 export type BuildingInput = z.infer<typeof buildingInput>
+
+export const MONEY = ['land', 'buildAbove', 'buildBelow', 'finishing', 'contingency', 'design', 'marketing', 'other', 'priceUnit', 'priceShop', 'priceSpace'] as const
+export const SOURCES = ['actual', 'assumption', 'estimate'] as const
+const money = z.number().min(0).max(1e12).nullable(), percent = z.number().min(0).max(100).nullable()
+const values = { land: money, buildAbove: money, buildBelow: money, finishing: money, contingency: percent, design: percent, marketing: percent, other: money, priceUnit: money, priceShop: money, priceSpace: money }
+export const financeInput = z.strictObject({
+  values: z.strictObject(values), // null means not known yet, which is different from zero
+  sources: z.strictObject(Object.fromEntries(MONEY.map(k => [k, z.enum(SOURCES)])) as Record<(typeof MONEY)[number], z.ZodEnum<{ actual: 'actual'; assumption: 'assumption'; estimate: 'estimate' }>>),
+  notes: z.string().trim().max(2000),
+})
+export type FinanceInput = z.infer<typeof financeInput>
+export const emptyFinance = (): FinanceInput => ({ values: Object.fromEntries(MONEY.map(k => [k, null])) as FinanceInput['values'], sources: Object.fromEntries(MONEY.map(k => [k, 'assumption'])) as FinanceInput['sources'], notes: '' })
+
+export const proposalCreate = z.strictObject({ name, building: buildingInput })
+export const generateInput = z.strictObject({ names: z.strictObject({ max: name, premium: name, usage: name, court: name }) }) // names in the user's language
+export const proposalSave = z.strictObject({ name, building: buildingInput, version: z.int().positive(), useLatestPlot: z.boolean().default(false) })
+export const financeSave = z.strictObject({ input: financeInput, version: z.int().min(0) })
+export const restoreInput = z.strictObject({ to: z.int().positive(), version: z.int().positive() })
+export const versionOnly = z.strictObject({ version: z.int().positive() })
+export const decisionInput = z.strictObject({ decision: z.enum(['approved', 'returned', 'rejected']), comment: z.string().trim().max(2000), version: z.int().positive() })
+  .refine(d => d.decision === 'approved' || d.comment.length > 0, { path: ['comment'] })
+export type ProposalStatus = 'draft' | 'submitted' | 'approved' | 'returned' | 'rejected'
+/** Who made the design: a person, the rule-based generator, AI, or a person changing a generated one */
+export type Origin = 'human' | 'rules' | 'ai' | 'modified'
+
 /** version 0 means the project has no saved plot yet */
 export const siteSave = z.strictObject({ input: siteInput, version: z.int().min(0) })
 

@@ -2,13 +2,14 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import { and, asc, count, desc, eq, lt, sql } from 'drizzle-orm'
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { analyseSite } from '@mmg/engine'
 import * as S from '@mmg/schema'
 import type { Permission } from '@mmg/schema'
 import { createAuth } from './auth.ts'
 import type { Db } from './db.ts'
+import { proposalRoutes } from './proposals.ts'
 import * as t from './schema.ts'
 
 type Access = Permission | 'public' | 'signed-in'
@@ -18,6 +19,8 @@ declare module 'fastify' {
   interface FastifyRequest { me: Me | null }
 }
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+export type App = FastifyInstance
+export type Kit = { db: Db; Fail: typeof Fail; log: (tx: Tx | Db, who: { id: string | null; email: string }, action: string, entity: string, entityId: string, details?: unknown) => PromiseLike<unknown> }
 
 class Fail extends Error {
   status: number
@@ -249,6 +252,8 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
       return siteReply(p.name, after)
     })
   })
+
+  proposalRoutes(app, { db, Fail, log })
 
   app.get<{ Querystring: z.infer<typeof S.auditQuery> }>('/api/v1/audit', { config: { access: 'audit:view' }, schema: { querystring: S.auditQuery } }, async req =>
     db.select().from(t.audit).where(req.query.before ? lt(t.audit.id, req.query.before) : undefined).orderBy(desc(t.audit.id)).limit(req.query.limit))
