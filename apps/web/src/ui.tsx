@@ -1,0 +1,40 @@
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { has, type Key, t } from './text.ts'
+
+export const errorText = (e: unknown) => { const k = 'e.' + (e instanceof Error ? e.message : ''); return t(has(k) ? k : 'e.other') }
+
+export async function api<R = unknown>(method: string, url: string, body?: object): Promise<R> {
+  const res = await fetch(url.startsWith('/api') ? url : '/api/v1' + url, { method, ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Error('network') })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && data.error === 'signed_out') dispatchEvent(new Event('signed-out'))
+  if (!res.ok) throw new Error(data.error)
+  return data
+}
+export function useLoad<R>(url: string) {
+  const [state, set] = useState<{ data?: R; error?: unknown }>({})
+  const load = useCallback(() => { set(s => ({ data: s.data })); return api<R>('GET', url).then(data => set({ data }), error => set({ error })) }, [url])
+  useEffect(() => { load() }, [load])
+  return { ...state, load }
+}
+export const Loaded = <R,>({ s, children }: { s: ReturnType<typeof useLoad<R>>; children: (d: R) => ReactNode }) =>
+  s.error ? <div className="err" role="alert">{errorText(s.error)} <button className="btn" onClick={s.load}>{t('retry')}</button></div> : s.data ? <>{children(s.data)}</> : <p role="status">{t('loading')}</p>
+
+export const Field = ({ label, hint, children }: { label: Key; hint?: Key; children: ReactNode }) => <label className="f"><span>{t(label)}</span>{children}{hint && <small>{t(hint)}</small>}</label>
+export const Options = ({ list, prefix }: { list: readonly string[]; prefix: string }) => list.map(x => <option key={x} value={x}>{t(prefix + x)}</option>)
+export const Head = ({ title, children }: { title: Key; children?: ReactNode }) => <div className="head"><h1>{t(title)}</h1>{children}</div>
+
+/** A form that shows progress and errors, and cannot be sent twice. */
+export function Form({ onSend, submit, children, extra }: { onSend: (d: Record<string, string>) => Promise<unknown>; submit: Key; children: ReactNode; extra?: ReactNode }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>()
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setBusy(true); setError(undefined)
+    try { await onSend(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>) } catch (x) { setError(x) } finally { setBusy(false) }
+  }
+  return <form onSubmit={send}>{error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}{children}<div className="row"><button className="btn main" disabled={busy}>{t(submit)}</button>{extra}</div></form>
+}
+export function Dialog({ title, onClose, children }: { title: Key; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { ref.current?.showModal() }, [])
+  return <dialog ref={ref} onClose={onClose} aria-label={t(title)}><h2>{t(title)}</h2>{children}</dialog>
+}
+export const Cancel = ({ onClick }: { onClick: () => void }) => <button type="button" className="btn" onClick={onClick}>{t('cancel')}</button>

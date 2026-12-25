@@ -1,6 +1,6 @@
 # MMG platform
 
-Milestone M0. The plan is in `docs/PLAN.md` and the status report in `docs/M0-REPORT.md`.
+Milestones M0 and M1. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
 
 ## Run
 
@@ -35,6 +35,7 @@ The browser test uses the installed Google Chrome.
 | Path | Purpose |
 | --- | --- |
 | `packages/schema` | Input rules, permission list and feature labels, shared by both apps |
+| `packages/engine` | Site geometry, used by both apps |
 | `apps/api` | Server, database tables and migrations |
 | `apps/web` | Screens |
 | `e2e` | Browser test and demo |

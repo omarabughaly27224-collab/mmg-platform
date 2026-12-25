@@ -33,6 +33,29 @@ export const projectInput = z.strictObject({
   status: z.enum(STATUSES).default('active'),
 })
 export const projectUpdate = projectInput.extend({ version: z.int().positive() })
+const metres = (max: number) => z.number().min(0).max(max)
+export const siteInput = z.strictObject({
+  points: z.array(z.tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])).min(3).max(60),
+  sides: z.array(z.strictObject({ street: z.boolean(), streetWidth: z.number().positive().max(200).nullable(), setback: metres(500) })).min(3).max(60),
+  statedArea: z.number().positive().max(25_000_000).nullable(),
+  north: z.number().min(0).max(360), // degrees clockwise from the top of the drawing
+  usage: z.enum(TYPES),
+  rules: z.strictObject({
+    coverage: z.number().positive().max(100).nullable(), // percent of the plot
+    far: z.number().positive().max(50).nullable(),
+    maxFloors: z.int().positive().max(200).nullable(),
+    maxHeight: z.number().positive().max(900).nullable(),
+    groundHeight: z.number().min(2).max(20),
+    floorHeight: z.number().min(2).max(20),
+    areaPerParking: z.number().positive().max(10_000).nullable(), // built m² for one parking space
+    source: z.string().trim().max(300), // the official document the limits come from
+    notes: z.string().trim().max(2000),
+  }),
+})
+export type SiteInput = z.infer<typeof siteInput>
+/** version 0 means the project has no saved plot yet */
+export const siteSave = z.strictObject({ input: siteInput, version: z.int().min(0) })
+
 export const auditQuery = z.object({ before: z.coerce.number().int().positive().optional(), limit: z.coerce.number().int().min(1).max(200).default(50) })
 
 export type Role = { id: string; name: string; permissions: Permission[] }
@@ -46,8 +69,8 @@ export const FEATURES: { key: string; status: FeatureStatus; milestone: string }
   { key: 'dashboard', status: 'planned', milestone: 'M6' },
   { key: 'projects', status: 'implemented', milestone: 'M0' },
   { key: 'historical', status: 'planned', milestone: 'M5' },
-  { key: 'newSite', status: 'planned', milestone: 'M1' },
-  { key: 'siteEditor', status: 'planned', milestone: 'M1' },
+  { key: 'newSite', status: 'implemented', milestone: 'M1' },
+  { key: 'siteEditor', status: 'implemented', milestone: 'M1' },
   { key: 'generator', status: 'planned', milestone: 'M4' },
   { key: 'proposalViewer', status: 'planned', milestone: 'M2' },
   { key: 'floorPlans', status: 'planned', milestone: 'M2' },

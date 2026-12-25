@@ -1,4 +1,5 @@
 import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import type { SiteInput } from '@mmg/schema'
 
 const now = (n: string) => timestamp(n, { withTimezone: true }).notNull().defaultNow()
 
@@ -64,6 +65,14 @@ export const project = pgTable('projects', {
   status: text('status').notNull(),
   version: integer('version').notNull().default(1),
   createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+})
+
+/** One plot per project. Results are always recalculated from `input`, never stored. */
+export const site = pgTable('sites', {
+  projectId: uuid('project_id').primaryKey().references(() => project.id, { onDelete: 'cascade' }),
+  input: jsonb('input').$type<SiteInput>().notNull(),
+  version: integer('version').notNull().default(1),
   updatedAt: now('updated_at'),
 })
 

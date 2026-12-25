@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static'
 import { and, asc, count, desc, eq, lt, sql } from 'drizzle-orm'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { analyseSite } from '@mmg/engine'
 import * as S from '@mmg/schema'
 import type { Permission } from '@mmg/schema'
 import { createAuth } from './auth.ts'
@@ -224,6 +225,30 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
       await log(tx, req.me!, 'update', 'project', before.id, { before, after })
       return after
     }))
+
+  // ---- plot of a project
+  const uuidParam = z.object({ id: z.uuid() })
+  const siteReply = (name: string, s: typeof t.site.$inferSelect) => ({ name, input: s.input, version: s.version, updatedAt: s.updatedAt, result: analyseSite(s.input) })
+  app.get<{ Params: { id: string } }>('/api/v1/projects/:id/site', { config: { access: 'designs:view' }, schema: { params: uuidParam } }, async req => {
+    const [row] = await db.select({ name: t.project.name, site: t.site }).from(t.project).leftJoin(t.site, eq(t.site.projectId, t.project.id)).where(eq(t.project.id, req.params.id))
+    if (!row) throw new Fail(404, 'not_found')
+    return row.site ? siteReply(row.name, row.site) : { name: row.name, input: null, version: 0 }
+  })
+  app.put<{ Params: { id: string }; Body: z.infer<typeof S.siteSave> }>('/api/v1/projects/:id/site', { config: { access: 'designs:edit' }, schema: { params: uuidParam, body: S.siteSave } }, async req => {
+    const { input, version } = req.body
+    if (!analyseSite(input).valid) throw new Fail(400, 'site_invalid')
+    return db.transaction(async tx => {
+      // Locking the project also covers two people saving the first plot at once
+      const [p] = await tx.select({ id: t.project.id, name: t.project.name }).from(t.project).where(eq(t.project.id, req.params.id)).for('update')
+      if (!p) throw new Fail(404, 'not_found')
+      const [before] = await tx.select().from(t.site).where(eq(t.site.projectId, p.id))
+      if ((before?.version ?? 0) !== version) throw new Fail(409, 'changed_by_other')
+      const row = { projectId: p.id, input, version: version + 1, updatedAt: new Date() }
+      const [after] = await tx.insert(t.site).values(row).onConflictDoUpdate({ target: t.site.projectId, set: row }).returning()
+      await log(tx, req.me!, before ? 'update' : 'create', 'site', p.id, { ...(before && { before: { name: p.name, ...before.input } }), after: { name: p.name, ...after.input } })
+      return siteReply(p.name, after)
+    })
+  })
 
   app.get<{ Querystring: z.infer<typeof S.auditQuery> }>('/api/v1/audit', { config: { access: 'audit:view' }, schema: { querystring: S.auditQuery } }, async req =>
     db.select().from(t.audit).where(req.query.before ? lt(t.audit.id, req.query.before) : undefined).orderBy(desc(t.audit.id)).limit(req.query.limit))

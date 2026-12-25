@@ -77,6 +77,7 @@ describe('permissions', () => {
     'GET /api/v1/users': 'users:manage', 'POST /api/v1/users': 'users:manage', 'PATCH /api/v1/users/:id': 'users:manage', 'POST /api/v1/users/:id/password': 'users:manage',
     'GET /api/v1/roles': 'users:manage', 'POST /api/v1/roles': 'users:manage', 'PATCH /api/v1/roles/:id': 'users:manage',
     'GET /api/v1/projects': 'projects:view', 'POST /api/v1/projects': 'projects:edit', 'PATCH /api/v1/projects/:id': 'projects:edit',
+    'GET /api/v1/projects/:id/site': 'designs:view', 'PUT /api/v1/projects/:id/site': 'designs:edit',
     'GET /api/v1/audit': 'audit:view',
   }
   test('the list of routes is complete', () =>
@@ -186,6 +187,38 @@ describe('users and roles', () => {
   })
   test('the same e-mail in other letter case is refused', async () =>
     expect((await call('POST', '/api/v1/users', { as: 'admin', body: { name: 'Copy', email: mail('Architect').toUpperCase(), password: pw(), roleId: roleIds.Architect } })).statusCode).toBe(409))
+})
+
+describe('plots', () => {
+  const plot = (w = 20) => ({
+    points: [[0, 0], [w, 0], [w, 30], [0, 30]], sides: [4, 0, 0, 0].map((setback, i) => ({ street: i === 0, streetWidth: i === 0 ? 14 : null, setback })), statedArea: null, north: 0, usage: 'residential',
+    rules: { coverage: 60, far: null, maxFloors: 5, maxHeight: null, groundHeight: 4, floorHeight: 3, areaPerParking: null, source: '', notes: '' },
+  })
+  let id = ''
+  const put = (body: object, as = 'Architect', to = id) => call('PUT', `/api/v1/projects/${to}/site`, { as, body })
+  test('save, read back, and the server calculates the result itself', async () => {
+    id = (await call('POST', '/api/v1/projects', { as: 'Project Manager', body: sample('PLOT') })).json().id
+    expect((await call('GET', `/api/v1/projects/${id}/site`, { as: 'Reviewer' })).json()).toEqual({ name: 'Test PLOT', input: null, version: 0 })
+    const r = (await put({ input: plot(), version: 0 })).json()
+    expect(r).toMatchObject({ version: 1, result: { area: 600, buildableArea: 520, footprint: 360, footprintLimit: 'coverage', floors: 5, grossArea: 1800 } })
+    expect((await call('GET', `/api/v1/projects/${id}/site`, { as: 'Read-Only User' })).json()).toEqual(r)
+    expect((await put({ input: plot(), version: 1, result: { area: 9999 } })).statusCode).toBe(400)
+  })
+  test('old copies, wrong boundaries, bad values and missing projects are refused without a record', async () => {
+    const n = await audits()
+    expect((await put({ input: plot(25), version: 0 })).json()).toEqual({ error: 'changed_by_other' })
+    expect((await put({ input: { ...plot(), points: [[0, 0], [10, 10], [10, 0], [0, 10]] }, version: 1 })).json()).toEqual({ error: 'site_invalid' })
+    expect((await put({ input: { ...plot(), north: 400 }, version: 1 })).json()).toEqual({ error: 'invalid', fields: ['input.north'] })
+    expect((await put({ input: plot(), version: 0 }, 'Architect', '00000000-0000-4000-8000-000000000000')).statusCode).toBe(404)
+    expect(await audits()).toBe(n)
+  })
+  test('a change records both versions, and two first saves cannot both win', async () => {
+    expect((await put({ input: plot(25), version: 1 })).json().result.area).toBe(750)
+    expect(await lastAudit()).toMatchObject({ action: 'update', entity: 'site', entityId: id, details: { before: { points: [[0, 0], [20, 0], [20, 30], [0, 30]] }, after: { name: 'Test PLOT' } } })
+    const other = (await call('POST', '/api/v1/projects', { as: 'Project Manager', body: sample('RACE') })).json().id
+    const r = await Promise.all([put({ input: plot(), version: 0 }, 'Architect', other), put({ input: plot(30), version: 0 }, 'Project Manager', other)])
+    expect(r.map(x => x.statusCode).sort()).toEqual([200, 409])
+  })
 })
 
 describe('projects and audit', () => {

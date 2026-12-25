@@ -15,6 +15,13 @@
       "when": 1798224035130,
       "tag": "0001_audit_add_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798225039028,
+      "tag": "0002_sites",
+      "breakpoints": true
     }
   ]
 }

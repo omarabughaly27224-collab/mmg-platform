@@ -1,61 +1,26 @@
-import { type FormEvent, type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { type AuditEntry, FEATURES, PERMISSIONS, type Permission, type Project, type Role, STAGES, STATUSES, TYPES, type User } from '@mmg/schema'
 import './style.css'
-import { has, type Key, lang, setLang, t } from './text.ts'
+import { type Key, lang, setLang, t } from './text.ts'
+import { api, Cancel, Dialog, errorText, Field, Form, Head, Loaded, Options, useLoad } from './ui.tsx'
+import { Site } from './site.tsx'
 
 type Me = { id: string; name: string; email: string; role: string; permissions: Permission[] }
 const roleName = (n: string) => lang === 'ar' ? ({ 'System Administrator': 'مدير النظام', 'Executive Management': 'الإدارة العليا', 'Project Manager': 'مدير مشروعات', Architect: 'مهندس معماري', 'Financial Analyst': 'محلل مالي', Reviewer: 'مراجع', 'Read-Only User': 'مستخدم للاطلاع فقط' } as Record<string, string>)[n] ?? n : n
-const errorText = (e: unknown) => { const k = 'e.' + (e instanceof Error ? e.message : ''); return t(has(k) ? k : 'e.other') }
-
-async function api<R = unknown>(method: string, url: string, body?: object): Promise<R> {
-  const res = await fetch(url.startsWith('/api') ? url : '/api/v1' + url, { method, ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Error('network') })
-  const data = await res.json().catch(() => ({}))
-  if (res.status === 401 && data.error === 'signed_out') dispatchEvent(new Event('signed-out'))
-  if (!res.ok) throw new Error(data.error)
-  return data
-}
-function useLoad<R>(url: string) {
-  const [state, set] = useState<{ data?: R; error?: unknown }>({})
-  const load = useCallback(() => { set(s => ({ data: s.data })); return api<R>('GET', url).then(data => set({ data }), error => set({ error })) }, [url])
-  useEffect(() => { load() }, [load])
-  return { ...state, load }
-}
-const Loaded = <R,>({ s, children }: { s: ReturnType<typeof useLoad<R>>; children: (d: R) => ReactNode }) =>
-  s.error ? <div className="err" role="alert">{errorText(s.error)} <button className="btn" onClick={s.load}>{t('retry')}</button></div> : s.data ? <>{children(s.data)}</> : <p role="status">{t('loading')}</p>
-
-const Field = ({ label, hint, children }: { label: Key; hint?: Key; children: ReactNode }) => <label className="f"><span>{t(label)}</span>{children}{hint && <small>{t(hint)}</small>}</label>
-const Options = ({ list, prefix }: { list: readonly string[]; prefix: string }) => list.map(x => <option key={x} value={x}>{t(prefix + x)}</option>)
-const Head = ({ title, children }: { title: Key; children?: ReactNode }) => <div className="head"><h1>{t(title)}</h1>{children}</div>
-
-/** A form that shows progress and errors, and cannot be sent twice. */
-function Form({ onSend, submit, children, extra }: { onSend: (d: Record<string, string>) => Promise<unknown>; submit: Key; children: ReactNode; extra?: ReactNode }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>()
-  const send = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); setBusy(true); setError(undefined)
-    try { await onSend(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>) } catch (x) { setError(x) } finally { setBusy(false) }
-  }
-  return <form onSubmit={send}>{error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}{children}<div className="row"><button className="btn main" disabled={busy}>{t(submit)}</button>{extra}</div></form>
-}
-function Dialog({ title, onClose, children }: { title: Key; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} onClose={onClose} aria-label={t(title)}><h2>{t(title)}</h2>{children}</dialog>
-}
-const Cancel = ({ onClick }: { onClick: () => void }) => <button type="button" className="btn" onClick={onClick}>{t('cancel')}</button>
 const newPassword = { name: 'password', type: 'password', minLength: 10, maxLength: 128, required: true, autoComplete: 'new-password', dir: 'ltr' } as const
 
 function Projects({ me }: { me: Me }) {
   const s = useLoad<Project[]>('/projects'), [open, setOpen] = useState<Project | 'new'>(), [q, setQ] = useState('')
-  const can = me.permissions.includes('projects:edit'), p = open === 'new' ? undefined : open, close = () => setOpen(undefined)
+  const can = me.permissions.includes('projects:edit'), plots = me.permissions.includes('designs:view'), p = open === 'new' ? undefined : open, close = () => setOpen(undefined)
   return <>
     <Head title="projects">{can && <button className="btn main" onClick={() => setOpen('new')}>{t('newProject')}</button>}</Head>
     <Loaded s={s}>{all => {
       const list = all.filter(x => `${x.name} ${x.code} ${x.location}`.toLowerCase().includes(q.trim().toLowerCase()))
       return !all.length ? <div className="empty"><p>{t(can ? 'noProjectsAdd' : 'noProjects')}</p></div> : <>
         <input className="search" type="search" aria-label={t('search')} placeholder={t('search')} value={q} onChange={e => setQ(e.target.value)} />
-        {list.length ? <div className="scroll"><table><thead><tr>{(['code', 'name', 'location', 'type', 'stage', 'status'] as const).map(k => <th key={k}>{t(k)}</th>)}{can && <th />}</tr></thead>
-          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{can && <td><button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
+        {list.length ? <div className="scroll"><table><thead><tr>{(['code', 'name', 'location', 'type', 'stage', 'status'] as const).map(k => <th key={k}>{t(k)}</th>)}{(can || plots) && <th />}</tr></thead>
+          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{(can || plots) && <td><div className="acts">{plots && <a className="btn" href={'#site/' + x.id} aria-label={`${t('plot')} ${x.name}`}>{t('plot')}</a>}{can && <button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button>}</div></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
       </>
     }}</Loaded>
     {open && <Dialog title={p ? 'edit' : 'newProject'} onClose={close}><Form submit="save" extra={<Cancel onClick={close} />} onSend={async d => { await (p ? api('PATCH', '/projects/' + p.id, { ...d, version: p.version }) : api('POST', '/projects', d)); close(); s.load() }}>
@@ -149,8 +114,8 @@ function App() {
   if (error !== undefined) return <main><p className="err" role="alert">{errorText(error)}</p><button className="btn" onClick={start}>{t('retry')}</button></main>
   if (me === undefined) return <main role="status">{t('loading')}</main>
   if (!me) return <Gate setup={setup} onIn={start} toggle={toggle} />
-  const pages = PAGES.filter(p => !p.need || me.permissions.includes(p.need)), page = pages.find(p => p.key === hash) ?? pages[0], Page = page.el
+  const pages = PAGES.filter(p => !p.need || me.permissions.includes(p.need)), plot = hash.startsWith('site/') && me.permissions.includes('designs:view') ? hash.slice(5) : '', page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
   return <div className="shell"><aside className="side"><img src="/logo.png" alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}</a>)}</nav>
-    <div className="me"><b>{me.name}</b><span>{roleName(me.role)}</span><br />{toggle}<button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button></div></aside><main key={page.key}><Page me={me} /></main></div>
+    <div className="me"><b>{me.name}</b><span>{roleName(me.role)}</span><br />{toggle}<button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button></div></aside><main key={plot || page.key}>{plot ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : <Page me={me} />}</main></div>
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
