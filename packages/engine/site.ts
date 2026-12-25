@@ -72,7 +72,7 @@ export function buildableLand(p: Point[], setbacks: number[]): Point[][] {
       const det = cross(m, k), meet: Point = [(e * k[1] - d * m[1]) / det, (m[0] * d - k[0] * e) / det]
       if (Math.hypot(...meet) <= 2 * Math.max(d, e) + 1e-9) cuts.push([a, along(a, m, e), along(a, meet, 1), along(a, k, d)])
       else { // very sharp: the lines would meet far away, so follow the corner at the setback distance instead
-        const from = Math.atan2(m[1], m[0]), sweep = (angle[i] - 180) * Math.PI / 180 * turn, steps = 24
+        const from = Math.atan2(m[1], m[0]), sweep = (180 - angle[i]) * Math.PI / 180 * turn, steps = 24
         cuts.push([a, ...Array.from({ length: steps + 1 }, (_, s): Point => { const t = s / steps, r = (e + (d - e) * t) / Math.cos(sweep / steps / 2); return [a[0] + r * Math.cos(from + sweep * t), a[1] + r * Math.sin(from + sweep * t)] })])
       }
     }

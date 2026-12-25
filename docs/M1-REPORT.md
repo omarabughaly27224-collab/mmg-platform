@@ -8,7 +8,7 @@
 | --- | --- |
 | Rectangle, square, L shape, triangle and any other simple shape, up to 60 corners | 10 plots calculated by hand, each also rotated three ways and drawn in reverse. All within 0.01 m² |
 | Any number of street sides, street width and setback per side | Tested with five street sides |
-| Land after setbacks | Also checked on 150 random plots, against an independent distance test |
+| Land after setbacks | Also checked on 400 random plots, half of them star-shaped with sharp corners, against an independent distance test |
 | Coverage, floors, height and FAR limits, and which one decides | Tested one by one |
 | Preliminary parking count | Rounded up, and shown as unknown when data is missing |
 | Specific messages for wrong, conflicting or missing data | Each message has a test |
@@ -34,7 +34,7 @@ The browser and the server use the same engine. The server recalculates on every
 | Engine, server and database tests | 58 of 58 passed |
 | Browser journeys in Chrome | 2 of 2 passed |
 
-Problems found by testing and fixed: a wrong message for a boundary that folds back, and a drawing area taller than a laptop screen.
+Problems found by testing and fixed: a setback error of about 6 m² at very sharp inward corners, a wrong message for a boundary that folds back, and a drawing area taller than a laptop screen.
 
 ## Differences from the plan
 
