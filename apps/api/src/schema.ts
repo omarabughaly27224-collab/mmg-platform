@@ -1,0 +1,81 @@
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+
+const now = (n: string) => timestamp(n, { withTimezone: true }).notNull().defaultNow()
+
+export const role = pgTable('roles', { id: uuid('id').primaryKey().defaultRandom(), name: text('name').notNull().unique() })
+export const rolePermission = pgTable('role_permissions', {
+  roleId: uuid('role_id').notNull().references(() => role.id, { onDelete: 'cascade' }),
+  permission: text('permission').notNull(),
+}, t => [primaryKey({ columns: [t.roleId, t.permission] })])
+
+// user, session, account, verification: column set required by Better Auth
+export const user = pgTable('users', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  emailVerified: boolean('email_verified').notNull().default(false),
+  image: text('image'),
+  createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+  roleId: uuid('role_id').notNull().references(() => role.id),
+  active: boolean('active').notNull().default(true),
+})
+export const session = pgTable('sessions', {
+  id: text('id').primaryKey(),
+  token: text('token').notNull().unique(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  ipAddress: text('ip_address'),
+  userAgent: text('user_agent'),
+  createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+}, t => [index('sessions_user').on(t.userId)])
+export const account = pgTable('accounts', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull(),
+  providerId: text('provider_id').notNull(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  idToken: text('id_token'),
+  accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
+  refreshTokenExpiresAt: timestamp('refresh_token_expires_at', { withTimezone: true }),
+  scope: text('scope'),
+  password: text('password'),
+  createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+}, t => [index('accounts_user').on(t.userId)])
+export const verification = pgTable('verifications', {
+  id: text('id').primaryKey(),
+  identifier: text('identifier').notNull(),
+  value: text('value').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+})
+
+export const project = pgTable('projects', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  location: text('location').notNull(),
+  type: text('type').notNull(),
+  stage: text('stage').notNull(),
+  status: text('status').notNull(),
+  version: integer('version').notNull().default(1),
+  createdAt: now('created_at'),
+  updatedAt: now('updated_at'),
+})
+
+// Add-only: a trigger in the migrations refuses UPDATE, DELETE and TRUNCATE.
+// No foreign key to users, and the e-mail is copied, so a record never changes with the user.
+export const audit = pgTable('audit_log', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  at: now('at'),
+  userId: text('user_id'),
+  userEmail: text('user_email').notNull(),
+  action: text('action').notNull(),
+  entity: text('entity').notNull(),
+  entityId: text('entity_id').notNull(),
+  details: jsonb('details').notNull(),
+})

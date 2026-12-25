@@ -1,0 +1,32 @@
+{
+  "name": "mmg-platform",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "start": "npm run build && node apps/api/src/main.ts",
+    "dev:api": "node --watch apps/api/src/main.ts",
+    "dev:web": "vite apps/web",
+    "build": "vite build apps/web",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "db:generate": "drizzle-kit generate --config apps/api/drizzle.config.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.3.5",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

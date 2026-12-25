@@ -1,0 +1,43 @@
+# MMG platform
+
+Milestone M0. The plan is in `docs/PLAN.md` and the status report in `docs/M0-REPORT.md`.
+
+## Run
+
+Needs Node 24 or later. In this folder:
+
+    npm install
+    npm start
+
+Open http://localhost:4100 on the same computer. The first visit asks you to create the first administrator. Data is saved in `data/`. Stop the server before copying that folder as a backup.
+
+`node e2e/demo.ts` starts a demo at http://localhost:4199, in memory only. Its sign-in details are in that file.
+
+## Check
+
+    npm run typecheck
+    npm test
+    npm run test:e2e
+
+The browser test uses the installed Google Chrome.
+
+## Production settings
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL address. Without it, the built-in database in `data/` is used |
+| `AUTH_SECRET` | Long random text. Required when `NODE_ENV=production` |
+| `BASE_URL` | Public address, starting with https |
+| `HOST`, `PORT` | Default `127.0.0.1` and `4100` |
+
+## Structure
+
+| Path | Purpose |
+| --- | --- |
+| `packages/schema` | Input rules, permission list and feature labels, shared by both apps |
+| `apps/api` | Server, database tables and migrations |
+| `apps/web` | Screens |
+| `e2e` | Browser test and demo |
+
+Every API route must state who may use it, or the server refuses to start. API documentation is at `/api/v1/openapi.json` after signing in.
+After changing `apps/api/src/schema.ts`, run `npm run db:generate`.
