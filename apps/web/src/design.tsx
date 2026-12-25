@@ -1,6 +1,6 @@
 import { type PointerEvent, type ReactNode, Suspense, lazy, useMemo, useRef, useState } from 'react'
-import { type Areas, buildModel, toDxf, toIfc, defaultBuilding, facade, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
-import { type BuildingInput, emptyFinance, type FinanceInput, GROUND_USES, MONEY, STYLES, type Origin, type Permission, type ProposalStatus, SOURCES, type SiteInput } from '@mmg/schema'
+import { type Areas, buildModel, cashFlow, toDxf, toIfc, defaultBuilding, facade, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
+import { type BuildingInput, emptyFinance, emptySchedule, type FinanceInput, type Schedule, GROUND_USES, MONEY, STYLES, type Origin, type Permission, type ProposalStatus, SOURCES, type SiteInput } from '@mmg/schema'
 import { FACADE_COLOR, SPACE_COLOR } from './colors.ts'
 import { fmt, Grid, Num, snap, toMetres, useGuard, usePixel } from './site.tsx'
 import { type Key, t } from './text.ts'
@@ -157,7 +157,26 @@ function Finance({ r, input, can, onChange, dirty, busy, onSave, blocked }: { r:
     {r.missing.length > 0 && <p className="msg missing">{t('missingMoney')} {r.missing.map(k => t('m.' + k)).join('، ')}</p>}
     <fieldset disabled={!can}><div className="scroll"><table><thead><tr><th>{t('item')}</th><th>{t('rate')}</th><th>{t('sourceOf')}</th><th>{t('times')}</th><th>{t('amount')}</th></tr></thead><tbody>{MONEY.map(k => { const l = r.lines.find(x => x.key === k)!, percent = ['contingency', 'design', 'marketing'].includes(k); return <tr key={k}><td><b>{t('m.' + k)}</b></td><td><Num label={t('m.' + k)} value={input.values[k]} max={percent ? 100 : 1e12} onSet={v => onChange({ ...input, values: { ...input.values, [k]: v } })} /></td>
       <td><select aria-label={`${t('sourceOf')} ${t('m.' + k)}`} value={input.sources[k]} onChange={e => onChange({ ...input, sources: { ...input.sources, [k]: e.target.value } as FinanceInput['sources'] })}>{SOURCES.map(x => <option key={x} value={x}>{t('src.' + x)}</option>)}</select></td><td className="num">{l.basis === 'once' ? '1' : l.basis === 'construction' || l.basis === 'revenue' ? `% × ${fmt(l.quantity, 0)}` : l.basis === 'spaces' ? fmt(l.quantity) : m2(l.quantity)}</td><td className="num">{money(l.amount)}</td></tr> })}</tbody></table></div></fieldset>
-    <p className="mut">{t('moneyNote')}</p>{can && <div className="acts"><button className="btn main" disabled={!dirty || busy || blocked} onClick={onSave}>{t('saveMoney')}</button>{blocked && dirty && <span>{t('saveDesignFirst')}</span>}</div>}</>
+    <p className="mut">{t('moneyNote')}</p>
+    <Cash r={r} s={input.schedule ?? emptySchedule()} can={can} onChange={schedule => onChange({ ...input, schedule })} />{can && <div className="acts"><button className="btn main" disabled={!dirty || busy || blocked || overPaid(input.schedule)} onClick={onSave}>{t('saveMoney')}</button>{blocked && dirty && <span>{t('saveDesignFirst')}</span>}</div>}</>
+}
+const overPaid = (s?: Schedule) => (s?.down ?? 0) + (s?.atHandover ?? 0) > 100
+const PLAN: [keyof Schedule, number, number][] = [['landMonths', 1, 240], ['startMonth', 0, 240], ['buildMonths', 1, 240], ['salesStart', 0, 240], ['salesMonths', 1, 240], ['down', 0, 100], ['atHandover', 0, 100], ['instalmentMonths', 1, 240], ['discount', 0, 100]]
+function Cash({ r, s, can, onChange }: { r: FinanceResult; s: Schedule; can: boolean; onChange: (s: Schedule) => void }) {
+  const c = useMemo(() => cashFlow(r, s), [r, s]), empty = PLAN.filter(([k]) => k !== 'discount' && s[k] === null), big = (k: Key, v: string, note?: string) => <div><dt>{t(k)}</dt><dd className="num">{v}{note && <small> {note}</small>}</dd></div>, at = (m: number) => `${t('month')} ${m}`
+  const quarters = c ? Array.from({ length: Math.ceil(c.months.length / 3) }, (_, i) => { const q = c.months.slice(i * 3, i * 3 + 3); return { from: q[0].month, to: q.at(-1)!.month, income: q.reduce((n, m) => n + m.income, 0), spending: q.reduce((n, m) => n + m.spending, 0), balance: q.at(-1)!.balance } }) : []
+  return <section><h2>{t('cash')}</h2><p className="mut">{t('cashHint')}</p>
+    <fieldset disabled={!can}><div className="pair">{PLAN.map(([k, min, max]) => { const pct = max === 100; return <Field key={k} label={('c.' + k) as Key}><Num value={s[k]} min={min} max={max} whole={!pct} step={pct ? 'any' : '1'} onSet={v => onChange({ ...s, [k]: v })} /></Field> })}</div></fieldset>
+    {overPaid(s) ? <p className="err" role="alert">{t('overPaid')}</p> : !c && <p className="msg missing">{r.profit === null ? t('cashNeedsMoney') : `${t('cashNeeds')} ${empty.map(([k]) => t('c.' + k)).join('، ')}`}</p>}
+    {c && <><dl className="figs">{big('peak', money(-c.peak), c.peak < 0 ? at(c.peakMonth) : '')}{big('payback', c.payback === null ? t('never') : at(c.payback))}{big('handover', at(c.handover))}{big('presentValue', money(c.presentValue))}</dl>
+      <CashChart c={c} /><div className="scroll"><table><thead><tr><th>{t('months')}</th><th>{t('income')}</th><th>{t('spending')}</th><th>{t('balance')}</th></tr></thead><tbody>{quarters.map(q => <tr key={q.from}><td className="num">{q.from === q.to ? q.from : `${q.from}-${q.to}`}</td><td className="num">{money(q.income)}</td><td className="num">{money(q.spending)}</td><td className={'num' + (q.balance < -0.5 ? ' short' : '')}>{money(q.balance)}</td></tr>)}</tbody></table></div><p className="mut">{t('cashNote')}</p></>}</section>
+}
+/** Time runs left to right in both languages, like the plans */
+function CashChart({ c }: { c: NonNullable<ReturnType<typeof cashFlow>> }) {
+  const W = 900, H = 320, n = c.months.length, hi = Math.max(1, ...c.months.map(m => Math.max(m.income, m.balance))), lo = Math.min(0, ...c.months.map(m => Math.min(-m.spending, m.balance))), y = (v: number) => 16 + (hi - v) / (hi - lo) * (H - 46), x = (i: number) => 10 + (i + 0.5) / n * (W - 20), w = Math.max(1, (W - 20) / n * 0.7), every = [1, 3, 6, 12, 24].find(k => n / k <= 16) ?? 48
+  return <figure><svg viewBox={`0 0 ${W} ${H}`} className="cash" role="img" aria-label={t('cash')}>{c.months.map(m => <g key={m.month}><rect x={x(m.month) - w / 2} y={y(m.income)} width={w} height={y(0) - y(m.income)} fill="#c9a13e" /><rect x={x(m.month) - w / 2} y={y(0)} width={w} height={y(-m.spending) - y(0)} fill="#8a8a8a" />{m.month % every === 0 && <text x={x(m.month)} y={H - 8} fontSize="13" textAnchor="middle">{m.month}</text>}</g>)}
+    <path d={`M10 ${y(0)}H${W - 10}`} stroke="#1c1c1c" /><polyline points={c.months.map(m => `${x(m.month)},${y(m.balance)}`).join(' ')} fill="none" stroke="#1d3fae" strokeWidth="3" /></svg>
+    <figcaption className="acts"><span className="key"><i style={{ background: '#c9a13e' }} />{t('income')}</span><span className="key"><i style={{ background: '#8a8a8a' }} />{t('spending')}</span><span className="key"><i style={{ background: '#1d3fae' }} />{t('balance')}</span></figcaption></figure>
 }
 type Version = { version: number; at: string; by: string; restoredFrom: number | null; areas: Areas; building: BuildingInput; site: SiteInput }
 function Versions({ d, can, onRestore }: { d: Design; can: boolean; onRestore: (to: number) => void }) {

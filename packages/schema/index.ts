@@ -87,10 +87,19 @@ export const MONEY = ['land', 'buildAbove', 'buildBelow', 'finishing', 'continge
 export const SOURCES = ['actual', 'assumption', 'estimate'] as const
 const money = z.number().min(0).max(1e12).nullable(), percent = z.number().min(0).max(100).nullable()
 const values = { land: money, buildAbove: money, buildBelow: money, finishing: money, contingency: percent, design: percent, marketing: percent, other: money, priceUnit: money, priceShop: money, priceSpace: money }
+const months = (min: number) => z.int().min(min).max(240).nullable()
+/** Dates in months from today, month 0. Everything is null until the user enters it. */
+export const scheduleInput = z.strictObject({
+  landMonths: months(1), startMonth: months(0), buildMonths: months(1), salesStart: months(0), salesMonths: months(1),
+  down: percent, atHandover: percent, instalmentMonths: months(1), discount: percent,
+}).refine(s => (s.down ?? 0) + (s.atHandover ?? 0) <= 100, { path: ['atHandover'] })
+export type Schedule = z.infer<typeof scheduleInput>
+export const emptySchedule = (): Schedule => ({ landMonths: null, startMonth: null, buildMonths: null, salesStart: null, salesMonths: null, down: null, atHandover: null, instalmentMonths: null, discount: null })
 export const financeInput = z.strictObject({
   values: z.strictObject(values), // null means not known yet, which is different from zero
   sources: z.strictObject(Object.fromEntries(MONEY.map(k => [k, z.enum(SOURCES)])) as Record<(typeof MONEY)[number], z.ZodEnum<{ actual: 'actual'; assumption: 'assumption'; estimate: 'estimate' }>>),
   notes: z.string().trim().max(2000),
+  schedule: scheduleInput.optional(), // figures saved before cash flow existed have none
 })
 export type FinanceInput = z.infer<typeof financeInput>
 export const emptyFinance = (): FinanceInput => ({ values: Object.fromEntries(MONEY.map(k => [k, null])) as FinanceInput['values'], sources: Object.fromEntries(MONEY.map(k => [k, 'assumption'])) as FinanceInput['sources'], notes: '' })
