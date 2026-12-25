@@ -55,6 +55,8 @@ export const siteInput = z.strictObject({
 export type SiteInput = z.infer<typeof siteInput>
 
 
+/** Facade looks taken from MMG's own projects. Designs saved before this existed have none, and get the first one. */
+export const STYLES = ['wesal', 'azha', 'hub', 'plain'] as const
 export const GROUND_USES = ['units', 'shops', 'services'] as const
 export const buildingInput = z.strictObject({
   /** Share of the largest footprint the limits allow, in percent. Ignored when `outline` is set */
@@ -77,6 +79,7 @@ export const buildingInput = z.strictObject({
   windowWidth: z.number().min(0.5).max(6),
   windowHeight: z.number().min(0.5).max(6),
   bay: z.number().min(1).max(12), // distance between window centres
+  style: z.enum(STYLES).optional(),
 })
 export type BuildingInput = z.infer<typeof buildingInput>
 

@@ -22,7 +22,7 @@
 ## Partially implemented
 
 - **Proposal generator:** works by rules. AI concepts need an AI account.
-- **Facade concept:** window size and spacing only. No architectural style yet.
+- **Facade concept:** three looks composed by hand from MMG's own Wesal, Azha and 9Hub pictures, plus a plain one. They are approximations, not copies of the real drawings. Balconies and frames project up to 1.5 m and are not counted in any area or checked against setbacks.
 - **Reviews** need several people, so the browser edition does not have them.
 
 ## Not implemented

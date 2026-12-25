@@ -53,10 +53,10 @@ export function generate(site: SiteInput): Proposal[] {
   const taller = [0.4, 0.2, 0].map(x => base.floorHeight + x).find(h => site.rules.maxHeight === null || base.groundHeight + (base.floors - 1) * h <= site.rules.maxHeight + 1e-9) ?? base.floorHeight
 
   const sets: Record<Strategy, { options: BuildingInput[]; score: (m: Model) => number }> = {
-    max: { options: [100, 97].flatMap(c => [100, 120].flatMap(t => make(c, t, { corridor: 1.5 }))), score: m => m.areas.nsa },
-    premium: { options: [75, 85, 95].flatMap(c => make(c, 230, { floorHeight: taller, windowWidth: 2.4, windowHeight: 2, bay: 3.4, corridor: 2 })), score: m => measures(m).daylight * 1000 + measures(m).unitSize },
-    usage: { options: [90, 100].flatMap(c => [[5, 5], [4, 6], [6, 4]].flatMap(([coreWidth, coreDepth]) => make(c, TARGET[site.usage], { coreWidth, coreDepth, corridor: 1.6 }))), score: m => m.areas.efficiency },
-    court: { options: [0.3, 0.4].flatMap(s => corners(full.footprint, s).flatMap(outline => make(100, 160, { outline: outline as [number, number][], windowWidth: 2, bay: 3.2 }))), score: m => measures(m).daylight * 1000 + m.areas.efficiency },
+    max: { options: [100, 97].flatMap(c => [100, 120].flatMap(t => make(c, t, { corridor: 1.5, style: 'wesal' }))), score: m => m.areas.nsa },
+    premium: { options: [75, 85, 95].flatMap(c => make(c, 230, { floorHeight: taller, windowWidth: 2.4, windowHeight: 2, bay: 3.4, corridor: 2, style: 'hub' })), score: m => measures(m).daylight * 1000 + measures(m).unitSize },
+    usage: { options: [90, 100].flatMap(c => [[5, 5], [4, 6], [6, 4]].flatMap(([coreWidth, coreDepth]) => make(c, TARGET[site.usage], { coreWidth, coreDepth, corridor: 1.6, style: 'azha' }))), score: m => m.areas.efficiency },
+    court: { options: [0.3, 0.4].flatMap(s => corners(full.footprint, s).flatMap(outline => make(100, 160, { outline: outline as [number, number][], windowWidth: 2, bay: 3.2, style: 'azha' }))), score: m => measures(m).daylight * 1000 + m.areas.efficiency },
   }
   const out: Proposal[] = []
   for (const strategy of STRATEGIES) {

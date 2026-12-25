@@ -142,7 +142,7 @@ export function defaultBuilding(site: SiteInput): BuildingInput {
   const r = analyseSite(site)
   return {
     cover: 100, outline: null, floors: Math.max(1, Math.min(200, r.floors ?? 1)), basements: 0, groundHeight: site.rules.groundHeight, floorHeight: site.rules.floorHeight, basementHeight: 3.2, basementExtent: 'footprint',
-    units: Math.max(1, Math.min(24, Math.round(r.footprint / 150))), groundUse: 'units', shops: 3, coreWidth: 5, coreDepth: 5, corridor: 1.8, areaPerSpace: 30, windowWidth: 1.6, windowHeight: 1.5, bay: 3.2,
+    units: Math.max(1, Math.min(24, Math.round(r.footprint / 150))), groundUse: 'units', shops: 3, coreWidth: 5, coreDepth: 5, corridor: 1.8, areaPerSpace: 30, windowWidth: 1.6, windowHeight: 1.5, bay: 3.2, style: 'wesal',
   }
 }
 export { join as joinShapes }

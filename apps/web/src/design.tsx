@@ -1,7 +1,7 @@
 import { type PointerEvent, type ReactNode, Suspense, lazy, useMemo, useRef, useState } from 'react'
-import { type Areas, buildModel, defaultBuilding, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
-import { type BuildingInput, emptyFinance, type FinanceInput, GROUND_USES, MONEY, type Origin, type Permission, type ProposalStatus, SOURCES, type SiteInput } from '@mmg/schema'
-import { SPACE_COLOR } from './colors.ts'
+import { type Areas, buildModel, defaultBuilding, facade, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
+import { type BuildingInput, emptyFinance, type FinanceInput, GROUND_USES, MONEY, STYLES, type Origin, type Permission, type ProposalStatus, SOURCES, type SiteInput } from '@mmg/schema'
+import { FACADE_COLOR, SPACE_COLOR } from './colors.ts'
 import { fmt, Grid, Num, snap, toMetres, useGuard, usePixel } from './site.tsx'
 import { type Key, t } from './text.ts'
 import { api, errorText, Field, Form, Loaded, LOCAL, useLoad } from './ui.tsx'
@@ -82,10 +82,10 @@ function Studio({ d, me, reload }: { d: Design; me: Me; reload: () => Promise<vo
         {b.outline ? <p>{t('manualShape')} <button type="button" className="btn" onClick={() => set({ outline: null })}>{t('autoShape')}</button></p> : <>{<Field label="b.cover"><input type="range" min={10} max={100} value={b.cover} onChange={e => set({ cover: +e.target.value })} /><small className="num">{b.cover}%</small></Field>}<button type="button" className="btn" disabled={!model.valid} onClick={() => { set({ outline: model.footprint.map(([x, y]): Point => [+x.toFixed(2), +y.toFixed(2)]) }); setTab('plan') }}>{t('editShape')}</button></>}
         <div className="pair" style={{ marginTop: 14 }}>{n('floors', 1, 200, true)}{n('basements', 0, 6, true)}{n('groundHeight', 2, 20)}{n('floorHeight', 2, 20)}{n('basementHeight', 2, 10)}<Field label="b.basementExtent"><select value={b.basementExtent} onChange={e => set({ basementExtent: e.target.value as BuildingInput['basementExtent'] })}><option value="footprint">{t('x2.footprint')}</option><option value="plot">{t('x2.plot')}</option></select></Field></div></details>
       <details open><summary>{t('inside')}</summary><div className="pair">{n('units', 1, 24, true)}<Field label="b.groundUse"><select value={b.groundUse} onChange={e => set({ groundUse: e.target.value as BuildingInput['groundUse'] })}>{GROUND_USES.map(x => <option key={x} value={x}>{t('gu.' + x)}</option>)}</select></Field>{b.groundUse === 'shops' && n('shops', 1, 24, true)}{n('coreWidth', 2, 40)}{n('coreDepth', 2, 40)}{n('corridor', 1, 6)}{n('areaPerSpace', 12, 100)}</div></details>
-      <details><summary>{t('facade')}</summary><div className="pair">{n('bay', 1, 12)}{n('windowWidth', 0.5, 6)}{n('windowHeight', 0.5, 6)}</div></details>
+      <details open><summary>{t('facade')}</summary><Field label="b.style"><select value={b.style ?? 'wesal'} onChange={e => set({ style: e.target.value as BuildingInput['style'] })}>{STYLES.map(x => <option key={x} value={x}>{t('st2.' + x)}</option>)}</select></Field>{b.style === 'plain' && <div className="pair">{n('bay', 1, 12)}{n('windowWidth', 0.5, 6)}{n('windowHeight', 0.5, 6)}</div>}</details>
     </fieldset><div>
       <div className="tabs" role="tablist">{tabs.map(x => <button key={x} role="tab" aria-selected={x === tab} onClick={() => setTab(x)}>{t(x)}</button>)}</div>
-      <div role="tabpanel">{!model.valid ? <div className="empty"><p>{t('noModel')}</p></div> : tab === 'view3d' ? <View3d model={model} site={site} /> : tab === 'plan' ? <PlanTab model={model} site={site} edit={can && b.outline ? o => set({ outline: o }) : undefined} /> : tab === 'elevation' ? <ElevationTab model={model} />
+      <div role="tabpanel">{!model.valid ? <div className="empty"><p>{t('noModel')}</p></div> : tab === 'view3d' ? <View3d model={model} building={b} site={site} /> : tab === 'plan' ? <PlanTab model={model} site={site} edit={can && b.outline ? o => set({ outline: o }) : undefined} /> : tab === 'elevation' ? <ElevationTab model={model} building={b} />
         : tab === 'finance' && money2 ? <Finance r={money2} input={fin} can={canMoney} onChange={setFin} dirty={finDirty} busy={busy} onSave={() => run(() => api('PUT', `/proposals/${d.id}/finance`, { input: fin, version: d.finance!.version }))} blocked={dirty} />
         : tab === 'versions' ? <Versions d={d} can={can && !dirty} onRestore={to => run(() => api('POST', `/proposals/${d.id}/restore`, { to, version: d.version }))} />
         : <ReviewTab d={d} me={me} dirty={dirty || finDirty} act={(path, body) => api('POST', `/proposals/${d.id}/${path}`, body).then(reload)} />}</div>
@@ -97,11 +97,11 @@ function Figures({ a }: { a: Areas }) {
   return <><dl className="figs" aria-live="polite">{r('footprint2', `${m2(a.footprint)} (${fmt(a.coverage, 1)}%)`)}{r('gfa', m2(a.gfa))}{r('bua', m2(a.bua))}{r('nsa', m2(a.nsa))}{r('efficiency', fmt(a.efficiency * 100, 1) + '%')}{r('height', fmt(a.height) + ' m')}{r('units', a.units)}{a.shops > 0 && r('shopsCount', a.shops)}{r('parkingHave', a.parkingNeeded === null ? a.parking : `${a.parking} / ${a.parkingNeeded}`)}{r('far2', fmt(a.far))}</dl><p className="mut">{t('concept')}</p></>
 }
 
-function View3d({ model, site }: { model: Model; site: SiteInput }) {
+function View3d({ model, building, site }: { model: Model; building: BuildingInput; site: SiteInput }) {
   const [open, setOpen] = useState(''), [face, setFace] = useState(''), level = open === '' || !model.floors.some(f => f.level === +open) ? null : +open
   return <><div className="acts bar2"><label className="inline">{t('camera')} <select value={face} onChange={e => setFace(e.target.value)}><option value="">{t('corner3d')}</option>{model.sides.map((l, i) => <option key={i} value={i}>{t('facadeOf')} {i + 1} ({fmt(l, 1)} m)</option>)}</select></label>
     <label className="inline">{t('openFloor')} <select value={level === null ? '' : open} onChange={e => setOpen(e.target.value)}><option value="">{t('whole')}</option>{model.floors.map(f => <option key={f.level} value={f.level}>{levelName(f.level)}</option>)}</select></label></div>
-    <Suspense fallback={<div className="scene" role="status">{t('loading')}</div>}><Scene model={model} site={site} open={level} face={face === '' || +face >= model.sides.length ? null : +face} /></Suspense><p className="mut">{t('sceneHint')}</p></>
+    <Suspense fallback={<div className="scene" role="status">{t('loading')}</div>}><Scene model={model} building={building} site={site} open={level} face={face === '' || +face >= model.sides.length ? null : +face} /></Suspense><p className="mut">{t('sceneHint')}</p></>
 }
 
 export function Plan({ model, site, level, small, edit }: { model: Model; site: SiteInput; level: number; small?: boolean; edit?: (o: Point[]) => void }) {
@@ -128,12 +128,14 @@ function PlanTab({ model, site, edit }: { model: Model; site: SiteInput; edit?: 
   const [level, setLevel] = useState(Math.min(1, model.floors.at(-1)!.level)), use = model.floors.some(f => f.level === level) ? level : model.floors.at(-1)!.level
   return <><div className="acts bar2"><label className="inline">{t('floor')} <select value={use} onChange={e => setLevel(+e.target.value)}>{model.floors.map(f => <option key={f.level} value={f.level}>{levelName(f.level)}</option>)}</select></label>{edit && <span>{t('dragShape')}</span>}</div><Plan model={model} site={site} level={use} edit={edit && use >= 0 ? edit : undefined} /></>
 }
-function ElevationTab({ model }: { model: Model }) {
+function ElevationTab({ model, building }: { model: Model; building: BuildingInput }) {
+  const skin = useMemo(() => facade(model, building).sort((a, b) => a.out + a.depth - b.out - b.depth), [model, building])
   const [side, setSide] = useState(Math.max(0, model.openings.find(o => o.kind === 'door')?.side ?? 0)), i = side < model.sides.length ? side : 0, w = model.sides[i], h = model.areas.height, H = Math.max(h + 5, (w + 8) / 1.4), v = { x: w / 2 - H * .7, y: -H + 2, w: H * 1.4, h: H }, [ref, k] = usePixel(v)
   return <><div className="acts bar2"><label className="inline">{t('facadeOf')} <select value={i} onChange={e => setSide(+e.target.value)}>{model.sides.map((l, j) => <option key={j} value={j}>{j + 1} ({fmt(l, 1)} m)</option>)}</select></label></div>
-    <svg ref={ref} className="canvas" viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('elevation')} ${i + 1}`}><path d={`M${v.x} 0h${v.w}v2h${-v.w}z`} fill="#b9c7a3" /><rect x={0} y={-h} width={w} height={h} fill="#efe6d2" stroke="#1c1c1c" strokeWidth={3 * k} />
+    <svg ref={ref} className="canvas" viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('elevation')} ${i + 1}`}><path d={`M${v.x} 0h${v.w}v2h${-v.w}z`} fill="#b9c7a3" /><rect x={0} y={-h} width={w} height={h} fill={skin.length ? '#57514b' : '#efe6d2'} stroke="#1c1c1c" strokeWidth={3 * k} />
       {model.floors.filter(f => f.level >= 0).map(f => <g key={f.level}><path d={`M0 ${-(f.bottom + f.height)}h${w}`} stroke="#c9a13e" strokeWidth={4 * k} /><text x={w + 10 * k} y={-f.bottom - f.height / 2} fontSize={12 * k} direction="ltr">+{fmt(f.bottom)} m</text></g>)}
-      {model.openings.filter(o => o.side === i).map((o, j) => <rect key={j} x={o.from} y={-(o.bottom + o.height)} width={o.width} height={o.height} fill={o.kind === 'door' ? '#5a3a1c' : '#27435e'} />)}
+      {skin.filter(p => p.side === i).map((p, j) => <rect key={'s' + j} x={p.along} y={-(p.bottom + p.height)} width={p.width} height={p.height} rx={p.round ? 0.25 : 0} fill={FACADE_COLOR[p.material]} opacity={p.material === 'rail' ? 0.45 : 1} />)}
+      {!skin.length && model.openings.filter(o => o.side === i).map((o, j) => <rect key={j} x={o.from} y={-(o.bottom + o.height)} width={o.width} height={o.height} fill={o.kind === 'door' ? '#5a3a1c' : '#27435e'} />)}
       <text x={w / 2} y={-h - 10 * k} fontSize={14 * k} fontWeight="700" textAnchor="middle" direction="ltr">{fmt(w)} m × {fmt(h)} m</text></svg></>
 }
 
@@ -149,7 +151,7 @@ type Version = { version: number; at: string; by: string; restoredFrom: number |
 function Versions({ d, can, onRestore }: { d: Design; can: boolean; onRestore: (to: number) => void }) {
   const s = useLoad<Version[]>(`/proposals/${d.id}/versions`)
   const diff = (a: Version, b?: Version) => !b ? t('first') : [...(Object.keys(a.building) as (keyof BuildingInput)[]).filter(k => JSON.stringify(a.building[k]) !== JSON.stringify(b.building[k])).map(k => `${t('b.' + k)}${k === 'outline' ? '' : `: ${show(b.building[k])} ← ${show(a.building[k])}`}`), ...(JSON.stringify(a.site) !== JSON.stringify(b.site) ? [t('plot')] : [])].join('، ') || t('none')
-  const show = (x: unknown) => typeof x === 'string' ? t((x === 'footprint' || x === 'plot' ? 'x2.' : 'gu.') + x) : String(x)
+  const show = (x: unknown) => typeof x === 'string' ? t((x === 'footprint' || x === 'plot' ? 'x2.' : (STYLES as readonly string[]).includes(x) ? 'st2.' : 'gu.') + x) : x === undefined ? '-' : String(x)
   return <Loaded s={s}>{all => <div className="scroll"><table><thead><tr><th>{t('version')}</th><th>{t('when')}</th>{!LOCAL && <th>{t('who')}</th>}<th>{t('changed')}</th><th>{t('nsa')}</th><th /></tr></thead><tbody>{all.map((v, i) => <tr key={v.version}><td><b>{v.version}</b></td><td className="num">{new Date(v.at).toLocaleString('en-GB')}</td>{!LOCAL && <td className="num">{v.by}</td>}<td>{v.restoredFrom ? `${t('restoredFrom')} ${v.restoredFrom}. ` : ''}{diff(v, all[i + 1])}</td><td className="num">{m2(v.areas.nsa)}</td><td>{can && v.version !== d.version && <button className="btn" onClick={() => onRestore(v.version)}>{t('restore')}</button>}</td></tr>)}</tbody></table></div>}</Loaded>
 }
 function ReviewTab({ d, me, dirty, act }: { d: Design; me: Me; dirty: boolean; act: (path: string, body: object) => Promise<unknown> }) {

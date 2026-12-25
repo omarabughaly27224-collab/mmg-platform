@@ -13,7 +13,7 @@ export function createAuth(db: Db, { secret, baseURL }: { secret: string; baseUR
     session: { expiresIn: 60 * 60 * 12, updateAge: 60 * 60 },
     // Memory storage is enough for one server process. shortcut: per process, move to database storage when running several.
     rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/sign-in/email': { window: 60, max: 5 }, '/get-session': false } },
-    advanced: { ipAddress: { ipAddressHeaders: ['x-mmg-client-ip'] } },
+    advanced: { cookiePrefix: `mmg-${new URL(baseURL).port || 'web'}`, ipAddress: { ipAddressHeaders: ['x-mmg-client-ip'] } },
     databaseHooks: {
       session: { create: { before: async s => {
         const [u] = await db.select({ active: schema.user.active }).from(schema.user).where(eq(schema.user.id, s.userId))

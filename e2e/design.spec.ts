@@ -7,8 +7,8 @@ async function api(page: Page, method: string, url: string, body?: object) {
   expect(r.ok, url + JSON.stringify(r.data)).toBe(true)
   return r.data
 }
-/** Share of the 3D picture that is not the plain background */
-const drawn = (page: Page) => page.getByTestId('scene').screenshot().then(async png => page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - 223) + Math.abs(d[k + 1] - 231) + Math.abs(d[k + 2] - 238) > 24) n++; return n / (d.length / 4) }, 'data:image/png;base64,' + png.toString('base64')))
+/** Share of dark pixels: the building's frames and glass, which the sky and ground never have */
+const drawn = (page: Page) => page.getByTestId('scene').screenshot().then(async png => page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] < 200) n++; return n / (d.length / 4) }, 'data:image/png;base64,' + png.toString('base64')))
 
 test('generate, simulate, change, compare, price and approve', async ({ page }) => {
   const errors: string[] = []
@@ -36,7 +36,7 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   // 750 m² plot at 60% = 450 m² a floor, five floors
   await expect(figure(page, 'GFA')).toHaveText('2,250 m²')
   await expect(page.locator('.scene canvas')).toBeVisible()
-  await expect.poll(() => drawn(page)).toBeGreaterThan(0.2)
+  await expect.poll(() => drawn(page)).toBeGreaterThan(0.08)
   const parts = () => page.getByTestId('scene').getAttribute('data-parts').then(Number), before = await parts()
   await page.getByLabel('أدوار فوق الأرض').fill('7')
   await expect(figure(page, 'GFA')).toHaveText('3,150 m²'); await expect(figure(page, 'الارتفاع')).toHaveText('22 m')
@@ -44,6 +44,10 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   await expect.poll(parts).toBeGreaterThan(before)
   await page.getByLabel('أدوار فوق الأرض').fill('4')
   await page.getByLabel('افتح دورًا').selectOption({ label: 'الدور 2' }); await expect.poll(parts).toBeLessThan(before)
+
+  // another facade look changes the picture and no area
+  await page.getByLabel('افتح دورًا').selectOption(''); const area = await figure(page, 'NSA').textContent(), old = await parts()
+  await page.getByLabel('طراز الواجهة').selectOption({ label: 'طراز 9Hub' }); await expect.poll(parts).not.toBe(old); await expect(figure(page, 'NSA')).toHaveText(area!)
 
   // edit the shape by hand: drag one corner of the plan
   await page.getByRole('button', { name: 'عدّل الشكل يدويًا' }).click()
