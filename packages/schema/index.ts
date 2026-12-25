@@ -98,6 +98,7 @@ export const emptyFinance = (): FinanceInput => ({ values: Object.fromEntries(MO
 export const proposalCreate = z.strictObject({ name, building: buildingInput })
 export const generateInput = z.strictObject({ names: z.strictObject({ max: name, premium: name, usage: name, court: name }) }) // names in the user's language
 export const proposalSave = z.strictObject({ name, building: buildingInput, version: z.int().positive(), useLatestPlot: z.boolean().default(false) })
+export const exportQuery = z.object({ format: z.enum(['dxf', 'ifc']) })
 export const financeSave = z.strictObject({ input: financeInput, version: z.int().min(0) })
 export const restoreInput = z.strictObject({ to: z.int().positive(), version: z.int().positive() })
 export const versionOnly = z.strictObject({ version: z.int().positive() })
@@ -106,6 +107,10 @@ export const decisionInput = z.strictObject({ decision: z.enum(['approved', 'ret
 export type ProposalStatus = 'draft' | 'submitted' | 'approved' | 'returned' | 'rejected'
 /** Who made the design: a person, the rule-based generator, AI, or a person changing a generated one */
 export type Origin = 'human' | 'rules' | 'ai' | 'modified'
+
+export const NOTICES = ['approval_request', 'decision', 'proposal_new', 'design_changed', 'finance_changed', 'project_status'] as const
+export type NoticeKind = (typeof NOTICES)[number]
+export const noticeSettings = z.strictObject({ off: z.array(z.enum(NOTICES)).max(NOTICES.length) })
 
 /** version 0 means the project has no saved plot yet */
 export const siteSave = z.strictObject({ input: siteInput, version: z.int().min(0) })
@@ -120,7 +125,7 @@ export type AuditEntry = { id: number; at: string; userEmail: string; action: st
 // Feature labels. "implemented" is allowed only when the acceptance tests of the feature pass.
 export type FeatureStatus = 'implemented' | 'partial' | 'simulated' | 'planned'
 export const FEATURES: { key: string; status: FeatureStatus; milestone: string }[] = [
-  { key: 'dashboard', status: 'planned', milestone: 'M6' },
+  { key: 'dashboard', status: 'implemented', milestone: 'M6' },
   { key: 'projects', status: 'implemented', milestone: 'M0' },
   { key: 'historical', status: 'planned', milestone: 'M5' },
   { key: 'newSite', status: 'implemented', milestone: 'M1' },
@@ -131,8 +136,9 @@ export const FEATURES: { key: string; status: FeatureStatus; milestone: string }
   { key: 'studio3d', status: 'implemented', milestone: 'M2' },
   { key: 'comparison', status: 'implemented', milestone: 'M3' },
   { key: 'finance', status: 'implemented', milestone: 'M3' },
-  { key: 'projectManagement', status: 'planned', milestone: 'M6' },
+  { key: 'projectManagement', status: 'partial', milestone: 'M6' },
   { key: 'versions', status: 'implemented', milestone: 'M3' },
+  { key: 'cad', status: 'partial', milestone: 'M7' },
   { key: 'users', status: 'implemented', milestone: 'M0' },
   { key: 'settings', status: 'partial', milestone: 'M0' },
 ]

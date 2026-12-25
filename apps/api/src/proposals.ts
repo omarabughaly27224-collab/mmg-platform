@@ -1,4 +1,4 @@
-import { buildModel, feasibility, generate, type Model } from '@mmg/engine'
+import { buildModel, feasibility, generate, type Model, type Point, toDxf, toIfc } from '@mmg/engine'
 import * as S from '@mmg/schema'
 import type { BuildingInput, SiteInput } from '@mmg/schema'
 import { and, desc, eq } from 'drizzle-orm'
@@ -74,6 +74,13 @@ export function proposalRoutes(app: App, { db, Fail, log }: Kit) {
     if (!p) throw new Fail(404, 'not_found')
     return { ...await full(db, p, sees(req)), reviews: await db.select().from(t.review).where(eq(t.review.proposalId, p.id)).orderBy(desc(t.review.id)) }
   })
+  app.get<{ Params: { id: string }; Querystring: z.infer<typeof S.exportQuery> }>('/api/v1/proposals/:id/export', { config: { access: 'designs:view' }, schema: { params: byId, querystring: S.exportQuery } }, async (req, reply) => {
+    const [p] = await db.select().from(t.proposal).where(eq(t.proposal.id, req.params.id))
+    if (!p) throw new Fail(404, 'not_found')
+    const d = await full(db, p, false), m = buildModel(d.site, d.building), { format } = req.query
+    await log(db, req.me!, 'export', 'proposal', p.id, { after: { name: p.name, version: p.version, format } })
+    return reply.type('text/plain; charset=utf-8').send(format === 'dxf' ? toDxf(m, d.site.points as Point[]) : toIfc(m, d.project, p.name))
+  })
   async function newVersion(tx: Tx, me: { id: string; email: string }, p: Row, d: { name: string; site: SiteInput; building: BuildingInput; restoredFrom?: number }) {
     editable(p); check(d.site, d.building)
     const before = await designOf(tx, p), version = p.version + 1
@@ -123,5 +130,5 @@ export function proposalRoutes(app: App, { db, Fail, log }: Kit) {
     await log(tx, me, req.body.decision, 'proposal', p.id, { after: { name: p.name, version: p.version, financeVersion: p.financeVersion, comment: req.body.comment } })
     return full(tx, after, sees(req))
   }))
-  return { add, plotOf, full }
+  return (p: Row, money: boolean) => full(db, p, money)
 }

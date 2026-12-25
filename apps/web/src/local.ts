@@ -13,6 +13,7 @@ const fail = (code: string): never => { throw new Error(code) }
 export async function localApi(method: string, url: string, body?: unknown): Promise<unknown> {
   const s = read(), at = new Date().toISOString(), [, kind, id, part] = url.split('?')[0].split('/')
   if (url === '/me') return { id: 'local', name: '', email: '', role: '', permissions: ['projects:view', 'projects:edit', 'designs:view', 'designs:edit', 'finance:view', 'finance:edit'] }
+  if (kind === 'dashboard') return s.projects.map(p => { const d = (s.designs ?? []).find(x => x.projectId === p.id), all = (s.designs ?? []).filter(x => x.projectId === p.id); return { ...p, site: s.sites[p.id]?.input ?? null, statuses: all.map(() => 'draft'), design: d ? designs(s, 'GET', 'proposals', d.id, undefined, undefined, at) : null } })
   if (kind === 'proposals' || part === 'proposals' || part === 'generate') return designs(s, method, kind, id, part, body, at)
   if (kind !== 'projects') return fail('other')
   if (!id) {

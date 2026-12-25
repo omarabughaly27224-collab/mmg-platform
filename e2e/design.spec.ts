@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
 
 const pass = 'Test-' + crypto.randomUUID()
@@ -60,6 +61,7 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   await page.getByRole('tab', { name: 'الواجهة' }).click(); await expect(page.getByRole('img', { name: /^الواجهة/ })).toBeVisible()
   await page.getByRole('button', { name: 'حفظ', exact: true }).click()
   await expect(page.getByText('الإصدار 2.')).toBeVisible()
+  for (const [button, mark] of [['تنزيل DXF لأوتوكاد', 'MMG-UNIT'], ['تنزيل IFC لريفيت', 'IFCSPACE']]) { const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]); expect(readFileSync(await file.path(), 'utf8')).toContain(mark) }
   await page.getByRole('tab', { name: 'الإصدارات' }).click(); await expect(page.getByText('أدوار فوق الأرض: 5 ← 4')).toBeVisible()
   const link = page.url()
 

@@ -1,5 +1,5 @@
 import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import type { BuildingInput, FinanceInput, Origin, ProposalStatus, SiteInput } from '@mmg/schema'
+import type { BuildingInput, FinanceInput, NoticeKind, Origin, ProposalStatus, SiteInput } from '@mmg/schema'
 
 const now = (n: string) => timestamp(n, { withTimezone: true }).notNull().defaultNow()
 
@@ -102,6 +102,14 @@ export const review = pgTable('reviews', {
   proposalId: uuid('proposal_id').notNull().references(() => proposal.id), version: integer('version').notNull(), financeVersion: integer('finance_version').notNull(),
   decision: text('decision').$type<'approved' | 'returned' | 'rejected'>().notNull(), comment: text('comment').notNull(), ...author,
 }, t => [index('reviews_proposal').on(t.proposalId)])
+
+export const notice = pgTable('notices', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  kind: text('kind').$type<NoticeKind>().notNull(), link: text('link').notNull(), name: text('name').notNull(), result: text('result'), at: now('at'), readAt: timestamp('read_at', { withTimezone: true }),
+}, t => [index('notices_user').on(t.userId, t.id)])
+/** Kinds a person switched off */
+export const noticeOff = pgTable('notices_off', { userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }), kind: text('kind').$type<NoticeKind>().notNull() }, t => [primaryKey({ columns: [t.userId, t.kind] })])
 
 // Add-only: a trigger in the migrations refuses UPDATE, DELETE and TRUNCATE.
 // No foreign key to users, and the e-mail is copied, so a record never changes with the user.

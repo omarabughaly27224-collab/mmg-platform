@@ -16,6 +16,11 @@ export async function api<R = unknown>(method: string, url: string, body?: objec
   if (!res.ok) throw new Error(data.error)
   return data
 }
+export async function apiText(url: string): Promise<string> {
+  const res = await fetch('/api/v1' + url).catch(() => { throw new Error('network') })
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error)
+  return res.text()
+}
 export function useLoad<R>(url: string) {
   const [state, set] = useState<{ data?: R; error?: unknown }>({})
   const load = useCallback(() => { set(s => ({ data: s.data })); return api<R>('GET', url).then(data => set({ data }), error => set({ error })) }, [url])

@@ -9,6 +9,7 @@ import * as S from '@mmg/schema'
 import type { Permission } from '@mmg/schema'
 import { createAuth } from './auth.ts'
 import type { Db } from './db.ts'
+import { noticeRoutes, notify } from './notices.ts'
 import { proposalRoutes } from './proposals.ts'
 import * as t from './schema.ts'
 
@@ -17,6 +18,7 @@ type Me = { id: string; name: string; email: string; role: string; permissions: 
 declare module 'fastify' {
   interface FastifyContextConfig { access?: Access }
   interface FastifyRequest { me: Me | null }
+  interface FastifyInstance { designRow: ReturnType<typeof proposalRoutes> }
 }
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 export type App = FastifyInstance
@@ -78,8 +80,10 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
     const ps = await db.select().from(t.rolePermission).where(eq(t.rolePermission.roleId, u.roleId))
     return { id: u.id, name: u.name, email: u.email, role: u.role, permissions: ps.map(p => p.permission as Permission) }
   }
-  const log = (tx: Tx | Db, who: { id: string | null; email: string }, action: string, entity: string, entityId: string, details: unknown = {}) =>
-    tx.insert(t.audit).values({ userId: who.id, userEmail: who.email, action, entity, entityId, details })
+  const log = async (tx: Tx | Db, who: { id: string | null; email: string }, action: string, entity: string, entityId: string, details: unknown = {}) => {
+    await tx.insert(t.audit).values({ userId: who.id, userEmail: who.email, action, entity, entityId, details })
+    await notify(tx as Db, who, action, entity, entityId, details)
+  }
 
   // ---- sign-in
   app.route({
@@ -253,7 +257,8 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
     })
   })
 
-  proposalRoutes(app, { db, Fail, log })
+  app.decorate('designRow', proposalRoutes(app, { db, Fail, log }))
+  noticeRoutes(app, { db, Fail, log })
 
   app.get<{ Querystring: z.infer<typeof S.auditQuery> }>('/api/v1/audit', { config: { access: 'audit:view' }, schema: { querystring: S.auditQuery } }, async req =>
     db.select().from(t.audit).where(req.query.before ? lt(t.audit.id, req.query.before) : undefined).orderBy(desc(t.audit.id)).limit(req.query.limit))

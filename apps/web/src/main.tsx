@@ -4,6 +4,8 @@ import { type AuditEntry, FEATURES, PERMISSIONS, type Permission, type Project, 
 import './style.css'
 import { type Key, lang, setLang, t } from './text.ts'
 import { api, asset, Cancel, Dialog, errorText, Field, Form, Head, Loaded, LOCAL, Options, useLoad } from './ui.tsx'
+import { Dashboard } from './dashboard.tsx'
+import { Notices } from './notices.tsx'
 import { DesignPage, Designs } from './design.tsx'
 import { Site } from './site.tsx'
 
@@ -99,8 +101,8 @@ function Gate({ setup, onIn, toggle }: { setup: boolean; onIn: () => void; toggl
 
 const EDITION = 'https://github.com/omarabughaly27224-collab/mmg-platform'
 const PAGES: { key: Key; need?: Permission; el: (p: { me: Me }) => ReactNode }[] = [
-  { key: 'projects', need: 'projects:view', el: Projects }, { key: 'users', need: 'users:manage', el: Users }, { key: 'roles', need: 'users:manage', el: Roles },
-  { key: 'audit', need: 'audit:view', el: Audit }, { key: 'settings', el: Settings },
+  { key: 'projects', need: 'projects:view', el: Projects }, { key: 'dashboard', need: 'projects:view', el: Dashboard }, { key: 'users', need: 'users:manage', el: Users }, { key: 'roles', need: 'users:manage', el: Roles },
+  { key: 'audit', need: 'audit:view', el: Audit }, { key: 'notices', el: () => null }, { key: 'settings', el: Settings },
 ]
 function App() {
   const [me, setMe] = useState<Me | null>(), [setup, setSetup] = useState(false), [error, setError] = useState<unknown>(), [, redraw] = useState(0), [hash, setHash] = useState(location.hash.slice(1))
@@ -112,12 +114,16 @@ function App() {
     }
   }, [])
   useEffect(() => { setLang(lang); start(); const h = () => setHash(location.hash.slice(1)), out = () => setMe(null); addEventListener('hashchange', h); addEventListener('signed-out', out); return () => { removeEventListener('hashchange', h); removeEventListener('signed-out', out) } }, [start])
+  // Checked once a minute while someone is signed in
+  const [unread, setUnread] = useState(0), signedIn = !!me
+  const count = useCallback(() => { if (!LOCAL) api<{ unread: number }>('GET', '/notices').then(n => setUnread(n.unread), () => { /* shown again at the next check */ }) }, [])
+  useEffect(() => { if (!signedIn) return; count(); const i = setInterval(count, 60_000); return () => clearInterval(i) }, [signedIn, count])
   const toggle = <button type="button" className="btn" lang={lang === 'ar' ? 'en' : 'ar'} onClick={() => { setLang(lang === 'ar' ? 'en' : 'ar'); redraw(n => n + 1) }}>{lang === 'ar' ? 'English' : 'العربية'}</button>
   if (error !== undefined) return <main><p className="err" role="alert">{errorText(error)}</p><button className="btn" onClick={start}>{t('retry')}</button></main>
   if (me === undefined) return <main role="status">{t('loading')}</main>
   if (!me) return <Gate setup={setup} onIn={start} toggle={toggle} />
-  const pages = PAGES.filter(p => (!LOCAL || p.key === 'projects') && (!p.need || me.permissions.includes(p.need))), [, sub, plot] = me.permissions.includes('designs:view') && /^(site|designs|design)\/([\w-]+)$/.exec(hash) || ['', '', ''], page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
-  return <div className="shell"><aside className="side"><img src={asset('logo.png')} alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}</a>)}</nav>
-    <div className="me">{LOCAL ? <a href={EDITION}>GitHub</a> : <><b>{me.name}</b><span>{roleName(me.role)}</span></>}<br />{toggle}{!LOCAL && <button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button>}</div></aside><main key={sub + plot || page.key}>{LOCAL && <p className="note">{t('localNote')}</p>}{sub === 'site' ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : sub === 'designs' ? <Designs id={plot} me={me} /> : sub === 'design' ? <DesignPage id={plot} me={me} /> : <Page me={me} />}</main></div>
+  const pages = PAGES.filter(p => (!LOCAL || p.key === 'projects' || p.key === 'dashboard') && (!p.need || me.permissions.includes(p.need))), [, sub, plot] = me.permissions.includes('designs:view') && /^(site|designs|design)\/([\w-]+)$/.exec(hash) || ['', '', ''], page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
+  return <div className="shell"><aside className="side"><img src={asset('logo.png')} alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}{p.key === 'notices' && unread > 0 && <span className="count">{unread}</span>}</a>)}</nav>
+    <div className="me">{LOCAL ? <a href={EDITION}>GitHub</a> : <><b>{me.name}</b><span>{roleName(me.role)}</span></>}<br />{toggle}{!LOCAL && <button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button>}</div></aside><main key={sub + plot || page.key}>{LOCAL && <p className="note">{t('localNote')}</p>}{sub === 'site' ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : sub === 'designs' ? <Designs id={plot} me={me} /> : sub === 'design' ? <DesignPage id={plot} me={me} /> : page.key === 'notices' ? <Notices onRead={count} /> : <Page me={me} />}</main></div>
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

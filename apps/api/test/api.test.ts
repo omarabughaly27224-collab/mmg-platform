@@ -80,8 +80,9 @@ describe('permissions', () => {
     'GET /api/v1/roles': 'users:manage', 'POST /api/v1/roles': 'users:manage', 'PATCH /api/v1/roles/:id': 'users:manage',
     'GET /api/v1/projects': 'projects:view', 'POST /api/v1/projects': 'projects:edit', 'PATCH /api/v1/projects/:id': 'projects:edit',
     'GET /api/v1/projects/:id/site': 'designs:view', 'PUT /api/v1/projects/:id/site': 'designs:edit',
+    'GET /api/v1/notices': 'signed-in', 'POST /api/v1/notices/read': 'signed-in', 'PUT /api/v1/notices/settings': 'signed-in', 'GET /api/v1/dashboard': 'projects:view',
     'GET /api/v1/projects/:id/proposals': 'designs:view', 'POST /api/v1/projects/:id/proposals': 'designs:edit', 'POST /api/v1/projects/:id/generate': 'designs:edit',
-    'GET /api/v1/proposals/:id': 'designs:view', 'PUT /api/v1/proposals/:id': 'designs:edit', 'GET /api/v1/proposals/:id/versions': 'designs:view', 'POST /api/v1/proposals/:id/restore': 'designs:edit',
+    'GET /api/v1/proposals/:id': 'designs:view', 'PUT /api/v1/proposals/:id': 'designs:edit', 'GET /api/v1/proposals/:id/versions': 'designs:view', 'POST /api/v1/proposals/:id/restore': 'designs:edit', 'GET /api/v1/proposals/:id/export': 'designs:view',
     'PUT /api/v1/proposals/:id/finance': 'finance:edit', 'POST /api/v1/proposals/:id/submit': 'designs:edit', 'POST /api/v1/proposals/:id/decision': 'proposals:approve',
     'GET /api/v1/audit': 'audit:view',
   }
@@ -92,7 +93,7 @@ describe('permissions', () => {
     for (const [key, need] of Object.entries(EXPECT)) {
       if (need === 'public') continue
       const [m, url] = key.split(' ')
-      const { statusCode } = await call(m as Method, url.replace(':id', X), { as: role ?? undefined, ...(m !== 'GET' && { body: {} }) })
+      const { statusCode } = await call(m as Method, url.replace(':id', X) + (url.endsWith('/export') ? '?format=dxf' : ''), { as: role ?? undefined, ...(m !== 'GET' && { body: {} }) })
       if (!role) expect(statusCode, key).toBe(401)
       else if (need === 'signed-in' || ROLES[role].includes(need)) expect([200, 400, 404], key).toContain(statusCode)
       else expect(statusCode, key).toBe(403)
@@ -288,6 +289,30 @@ describe('designs, money and approval', () => {
     expect(r.json().map((x: { strategy: string; origin: string }) => x.strategy + x.origin)).toEqual(['maxrules', 'premiumrules', 'usagerules', 'courtrules'])
     const x = r.json()[0]
     expect((await call('PUT', '/api/v1/proposals/' + x.id, { as: 'Architect', body: { name: x.name, building: { ...x.building, floors: 3 }, version: 1 } })).json().origin).toBe('modified')
+  })
+  test('files for AutoCAD and Revit, each download recorded', async () => {
+    const get = (f: string) => call('GET', u('/export?format=' + f), { as: 'Read-Only User' })
+    expect((await get('dxf')).body).toContain('MMG-UNIT'); expect((await get('ifc')).body).toContain('IFCBUILDINGSTOREY'); expect(await lastAudit()).toMatchObject({ action: 'export', entity: 'proposal', details: { after: { format: 'ifc' } } })
+    expect((await get('dwg')).statusCode).toBe(400)
+  })
+  test('the right people are told, never the person who did it, and only for kinds they want', async () => {
+    const mine = async (as: string) => (await call('GET', '/api/v1/notices', { as })).json() as { items: { kind: string; name: string; result: string | null; link: string }[]; unread: number; off: string[] }
+    const has = async (as: string, kind: string) => (await mine(as)).items.filter(x => x.kind === kind).length
+    expect(await has('Reviewer', 'approval_request')).toBeGreaterThan(0); expect(await has('Architect', 'approval_request')).toBe(0)
+    expect((await mine('Architect')).items.find(x => x.kind === 'decision')).toMatchObject({ name: 'Design A', result: 'approved', link: 'design/' + pid }); expect(await has('Financial Analyst', 'finance_changed')).toBe(0); expect(await has(PM, 'finance_changed')).toBeGreaterThan(0)
+    expect((await mine(PM)).unread).toBeGreaterThan(0); await call('POST', '/api/v1/notices/read', { as: PM, body: {} }); expect((await mine(PM)).unread).toBe(0)
+    const n = await has(PM, 'design_changed'); await call('PUT', '/api/v1/notices/settings', { as: PM, body: { off: ['design_changed'] } })
+    const x = (await call('POST', `/api/v1/projects/${project}/proposals`, { as: 'Architect', body: { name: 'Quiet', building } })).json(); await call('PUT', '/api/v1/proposals/' + x.id, { as: 'Architect', body: { name: 'Quiet', building: { ...building, floors: 2 }, version: 1 } })
+    expect(await has(PM, 'design_changed')).toBe(n); expect(await has('Reviewer', 'design_changed')).toBeGreaterThan(0)
+    expect((await call('PUT', '/api/v1/notices/settings', { as: PM, body: { off: ['nope'] } })).statusCode).toBe(400)
+  })
+  test('the dashboard uses the approved design, marks nothing hidden, and hides money', async () => {
+    const row = async (as: string) => (await call('GET', '/api/v1/dashboard', { as })).json().find((x: { id: string }) => x.id === project)
+    const ids2 = (await call('GET', `/api/v1/projects/${project}/proposals`, { as: 'Architect' })).json(), pick = ids2.find((x: { name: string }) => x.name === 'M2')
+    await call('POST', `/api/v1/proposals/${pick.id}/submit`, { as: 'Architect', body: { version: 1 } }); expect((await call('POST', `/api/v1/proposals/${pick.id}/decision`, { as: 'Reviewer', body: { decision: 'approved', comment: '', version: 1 } })).statusCode).toBe(200)
+    await call('PUT', `/api/v1/proposals/${ids2.find((x: { name: string }) => x.name === 'M4').id}`, { as: 'Architect', body: { name: 'Newer', building, version: 1 } })
+    const r = await row('Reviewer'); expect(r.design).toMatchObject({ id: pick.id, status: 'approved', areas: pick.areas }); expect(r.design.finance).toBeDefined(); expect(r.site.points.length).toBe(4)
+    expect((await row('Architect')).design.finance).toBeUndefined()
   })
   test('saved versions and reviews cannot be rewritten in the database', async () => {
     for (const table of [t.proposalVersion, t.financeVersion, t.review]) await expect(db.delete(table)).rejects.toThrow()

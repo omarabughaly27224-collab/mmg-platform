@@ -1,6 +1,6 @@
 # MMG platform
 
-Milestones M0 to M3, and the rule-based part of M4. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
+Milestones M0 to M3, M6, and the parts of M4, M7 and M8 listed in the reports. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
 
 ## Open online
 
@@ -13,7 +13,7 @@ Needs Node 24 or later. In this folder:
     npm install
     npm start
 
-Open http://localhost:4100 on the same computer. The first visit asks you to create the first administrator. Data is saved in `data/`. Stop the server before copying that folder as a backup.
+Open http://localhost:4100 on the same computer. The first visit asks you to create the first administrator. Data is saved in `data/`. A copy is made on the first start of each day in `data/backups/`, and the last 14 are kept. To restore: stop the server, rename `data/db`, and copy the day you want to `data/db`. These copies are on the same disk, so also keep one somewhere else.
 
 `node e2e/demo.ts` starts a demo at http://localhost:4199, in memory only. Its sign-in details are in that file.
 

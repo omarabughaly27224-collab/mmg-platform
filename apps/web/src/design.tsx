@@ -1,10 +1,10 @@
 import { type PointerEvent, type ReactNode, Suspense, lazy, useMemo, useRef, useState } from 'react'
-import { type Areas, buildModel, defaultBuilding, facade, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
+import { type Areas, buildModel, toDxf, toIfc, defaultBuilding, facade, feasibility, type FinanceResult, type Issue, measures, type Model, type Point, STRATEGIES, strengths } from '@mmg/engine'
 import { type BuildingInput, emptyFinance, type FinanceInput, GROUND_USES, MONEY, STYLES, type Origin, type Permission, type ProposalStatus, SOURCES, type SiteInput } from '@mmg/schema'
 import { FACADE_COLOR, SPACE_COLOR } from './colors.ts'
 import { fmt, Grid, Num, snap, toMetres, useGuard, usePixel } from './site.tsx'
 import { type Key, t } from './text.ts'
-import { api, errorText, Field, Form, Loaded, LOCAL, useLoad } from './ui.tsx'
+import { api, apiText, errorText, Field, Form, Loaded, LOCAL, useLoad } from './ui.tsx'
 
 const Scene = lazy(() => import('./scene.tsx'))
 type Me = { permissions: Permission[] }
@@ -89,8 +89,20 @@ function Studio({ d, me, reload }: { d: Design; me: Me; reload: () => Promise<vo
         : tab === 'finance' && money2 ? <Finance r={money2} input={fin} can={canMoney} onChange={setFin} dirty={finDirty} busy={busy} onSave={() => run(() => api('PUT', `/proposals/${d.id}/finance`, { input: fin, version: d.finance!.version }))} blocked={dirty} />
         : tab === 'versions' ? <Versions d={d} can={can && !dirty} onRestore={to => run(() => api('POST', `/proposals/${d.id}/restore`, { to, version: d.version }))} />
         : <ReviewTab d={d} me={me} dirty={dirty || finDirty} act={(path, body) => api('POST', `/proposals/${d.id}/${path}`, body).then(reload)} />}</div>
-      {model.valid && <Figures a={model.areas} />}
+      {model.valid && <><Figures a={model.areas} /><Exports d={d} dirty={dirty} /></>}
     </div></div></>
+}
+function Exports({ d, dirty }: { d: Design; dirty: boolean }) {
+  const [error, setError] = useState<unknown>()
+  const save = async (format: 'dxf' | 'ifc') => {
+    setError(undefined)
+    try {
+      const m = LOCAL ? buildModel(d.site, d.building) : null, text = m ? format === 'dxf' ? toDxf(m, d.site.points as Point[]) : toIfc(m, d.project, d.name) : await apiText(`/proposals/${d.id}/export?format=${format}`)
+      const url = URL.createObjectURL(new Blob([text])), a = Object.assign(document.createElement('a'), { href: url, download: `${d.project} ${d.name}.${format}`.replace(/[\\/:*?"<>|]/g, ' ') })
+      a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) { setError(e) }
+  }
+  return <section><h2>{t('files')}</h2>{error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}<div className="acts"><button className="btn" disabled={dirty} onClick={() => save('dxf')}>{t('getDxf')}</button><button className="btn" disabled={dirty} onClick={() => save('ifc')}>{t('getIfc')}</button></div><p className="mut">{t(dirty ? 'saveToExport' : 'filesHint')}</p></section>
 }
 function Figures({ a }: { a: Areas }) {
   const r = (k: Key, v: ReactNode) => <div><dt>{t(k)}</dt><dd className="num">{v}</dd></div>

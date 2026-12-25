@@ -69,6 +69,10 @@ test('enter, change, save and draw a plot', async ({ page }) => {
 
   // free drawing: a triangle, closed by clicking the first corner
   await page.getByRole('link', { name: 'الأرض أرض PLT2' }).click()
+  await page.getByRole('button', { name: 'من ملف DXF' }).click()
+  const land = [[5000, 5000], [25000, 5000], [25000, 35000], [5000, 35000]].flatMap(([x, y]) => [10, x, 20, y])
+  await page.getByLabel('ملف DXF').setInputFiles({ name: 'plot.dxf', mimeType: 'application/dxf', buffer: Buffer.from([0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 8, 'LAND', 70, 1, ...land, 0, 'ENDSEC', 0, 'EOF'].join('\n')) })
+  await page.getByLabel('وحدة الرسم').selectOption({ label: 'مليمتر' }); await expect(page.getByRole('cell', { name: '600 m²' })).toBeVisible()
   await page.getByRole('button', { name: 'رسم حر' }).click()
   await page.locator('.canvas').scrollIntoViewIfNeeded()
   const c = (await page.locator('.canvas').boundingBox())!, at = (x: number, y: number) => page.mouse.click(c.x + c.width * x, c.y + c.height * y)

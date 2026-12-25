@@ -1,5 +1,5 @@
 import { type KeyboardEvent as KeyPress, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { analyseSite, type Issue, type Point, type SiteResult } from '@mmg/engine'
+import { analyseSite, nearOrigin, type Outline, readDxf, type Issue, type Point, type SiteResult } from '@mmg/engine'
 import { type SiteInput, TYPES } from '@mmg/schema'
 import { type Key, t } from './text.ts'
 import { api, errorText, Field, Form, Head, Loaded, Options, useLoad } from './ui.tsx'
@@ -120,15 +120,25 @@ function Editor({ id, saved, canEdit }: { id: string; saved: Saved; canEdit: boo
 const Title = ({ name, children }: { name: string; children?: ReactNode }) => <div className="head"><div><a href="#projects">{t('back')}</a><h1>{t('plot')}: {name}</h1></div>{children}</div>
 
 function NewPlot({ onReady }: { onReady: (p: Point[]) => void }) {
-  const [kind, setKind] = useState<'rect' | 'ell' | 'draw'>('rect')
+  const [kind, setKind] = useState<'rect' | 'ell' | 'draw' | 'dxf'>('rect')
   const size = (name: string, label: Key) => <Field label={label}><input name={name} type="number" inputMode="decimal" dir="ltr" step="any" min="1" max="2000" required /></Field>
-  return <><h2 style={{ marginTop: 0 }}>{t('newPlot')}</h2><div className="acts" role="group" aria-label={t('newPlot')}>{(['rect', 'ell', 'draw'] as const).map(k => <button key={k} className={'btn' + (k === kind ? ' main' : '')} aria-pressed={k === kind} onClick={() => setKind(k)}>{t('k.' + k)}</button>)}</div>
-    {kind === 'draw' ? <FreeDraw onReady={onReady} /> : <div style={{ maxWidth: 480, marginTop: 20 }}><Form key={kind} submit="createPlot" onSend={async d => {
+  return <><h2 style={{ marginTop: 0 }}>{t('newPlot')}</h2><div className="acts" role="group" aria-label={t('newPlot')}>{(['rect', 'ell', 'draw', 'dxf'] as const).map(k => <button key={k} className={'btn' + (k === kind ? ' main' : '')} aria-pressed={k === kind} onClick={() => setKind(k)}>{t('k.' + k)}</button>)}</div>
+    {kind === 'draw' ? <FreeDraw onReady={onReady} /> : kind === 'dxf' ? <FromDxf onReady={onReady} /> : <div style={{ maxWidth: 480, marginTop: 20 }}><Form key={kind} submit="createPlot" onSend={async d => {
       const w = +d.w, h = +d.d
       if (kind === 'rect') return onReady([[0, 0], [w, 0], [w, h], [0, h]])
       if (+d.cw >= w || +d.cd >= h) throw new Error('cut_too_big')
       onReady([[0, 0], [w, 0], [w, h - +d.cd], [w - +d.cw, h - +d.cd], [w - +d.cw, h], [0, h]])
     }}><div className="pair">{size('w', 'width')}{size('d', 'depth')}{kind === 'ell' && <>{size('cw', 'cutWidth')}{size('cd', 'cutDepth')}</>}</div></Form></div>}</>
+}
+
+/** Offers the closed outlines found in a DXF file; the person says which one is the plot */
+function FromDxf({ onReady }: { onReady: (p: Point[]) => void }) {
+  const [text, setText] = useState(''), [unit, setUnit] = useState(1), [all, setAll] = useState(false)
+  const found = useMemo((): { outlines: Outline[]; curved: number; error?: string } => { try { return text ? readDxf(text, unit) : { outlines: [], curved: 0 } } catch (e) { return { outlines: [], curved: 0, error: (e as Error).message } } }, [text, unit]), fits = found.outlines.filter(o => o.area >= 1 && o.area < 25e6)
+  return <div style={{ marginTop: 20 }}><div className="pair" style={{ maxWidth: 640 }}><Field label="dxfFile" hint="dxfHint"><input type="file" accept=".dxf" onChange={async e => { const f = e.target.files?.[0]; setText(!f ? '' : f.size > 30e6 ? 'too big' : await f.text()) }} /></Field>
+    <Field label="dxfUnit"><select value={unit} onChange={e => setUnit(+e.target.value)}><option value={1}>{t('un.m')}</option><option value={0.01}>{t('un.cm')}</option><option value={0.001}>{t('un.mm')}</option></select></Field></div>
+    {found.error && <p className="err" role="alert">{errorText(new Error(found.error))}</p>}{found.curved > 0 && <p className="msg missing">{t('dxfCurved')} {found.curved}</p>}
+    {text && !found.error && (fits.length ? <><p>{t('dxfPick')}</p><div className="scroll"><table><thead><tr><th>{t('plotArea')}</th><th>{t('sides')}</th><th>{t('dxfLayer')}</th><th /></tr></thead><tbody>{fits.slice(0, all ? undefined : 8).map((o, i) => <tr key={i}><td className="num">{fmt(o.area)} m²</td><td>{o.points.length}</td><td className="num">{o.layer}</td><td><button className="btn" onClick={() => onReady(nearOrigin(o.points))}>{t('dxfUse')}</button></td></tr>)}</tbody></table></div>{!all && fits.length > 8 && <button className="btn" onClick={() => setAll(true)}>{t('all')} ({fits.length})</button>}</> : <p className="msg conflict">{t('dxfNone')}</p>)}</div>
 }
 
 type View = { x: number; y: number; w: number; h: number }

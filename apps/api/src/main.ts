@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { buildApp } from './app.ts'
+import { backup } from './backup.ts'
 import { openDb } from './db.ts'
 
 const port = Number(process.env.PORT ?? 4100), host = process.env.HOST ?? '127.0.0.1'
@@ -15,6 +16,7 @@ function secret() {
   if (!existsSync(file)) writeFileSync(file, Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'), { mode: 0o600 })
   return readFileSync(file, 'utf8')
 }
+if (!process.env.DATABASE_URL) backup(data)
 const { db, close } = await openDb(process.env.DATABASE_URL ? { url: process.env.DATABASE_URL } : { dir: data + '/db' })
 const app = buildApp(db, { secret: secret(), baseURL, logger: process.env.NODE_ENV === 'production' })
 await app.listen({ port, host })
