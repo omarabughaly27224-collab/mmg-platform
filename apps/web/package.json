@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@mmg/engine": "0.1.0",
     "@mmg/schema": "0.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "@mmg/engine": "0.1.0"
+    "three": "^0.188.0"
   }
 }

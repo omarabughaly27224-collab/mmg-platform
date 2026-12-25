@@ -53,6 +53,31 @@ export const siteInput = z.strictObject({
   }),
 })
 export type SiteInput = z.infer<typeof siteInput>
+
+export const GROUND_USES = ['units', 'shops', 'services'] as const
+export const buildingInput = z.strictObject({
+  /** Share of the largest footprint the limits allow, in percent. Ignored when `outline` is set */
+  cover: z.number().min(10).max(100),
+  /** Footprint drawn by hand, in plot coordinates */
+  outline: z.array(z.tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])).min(3).max(60).nullable(),
+  floors: z.int().min(1).max(200), // above ground, ground floor included
+  basements: z.int().min(0).max(6),
+  groundHeight: z.number().min(2).max(20),
+  floorHeight: z.number().min(2).max(20),
+  basementHeight: z.number().min(2).max(10),
+  basementExtent: z.enum(['footprint', 'plot']),
+  units: z.int().min(1).max(24), // on each typical floor
+  groundUse: z.enum(GROUND_USES),
+  shops: z.int().min(1).max(24),
+  coreWidth: z.number().min(2).max(40),
+  coreDepth: z.number().min(2).max(40),
+  corridor: z.number().min(1).max(6),
+  areaPerSpace: z.number().min(12).max(100), // basement m² for each parking space, ramps and aisles included
+  windowWidth: z.number().min(0.5).max(6),
+  windowHeight: z.number().min(0.5).max(6),
+  bay: z.number().min(1).max(12), // distance between window centres
+})
+export type BuildingInput = z.infer<typeof buildingInput>
 /** version 0 means the project has no saved plot yet */
 export const siteSave = z.strictObject({ input: siteInput, version: z.int().min(0) })
 

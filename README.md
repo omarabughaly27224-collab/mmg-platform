@@ -2,7 +2,11 @@
 
 Milestones M0 and M1. The plan is `docs/PLAN.md`, with a report for each milestone in `docs`.
 
-## Run
+## Open online
+
+https://omarabughaly27224-collab.github.io/mmg-platform/ is the browser edition: projects, plots and calculations, saved only in the visitor's own browser. It has no accounts and no shared data. The full platform below needs a server.
+
+## Run the full platform
 
 Needs Node 24 or later. In this folder:
 

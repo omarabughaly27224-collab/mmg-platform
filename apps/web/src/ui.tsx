@@ -1,9 +1,15 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { localApi } from './local.ts'
 import { has, type Key, t } from './text.ts'
+
+/** True in the browser edition, which has no server */
+export const LOCAL = import.meta.env.MODE === 'pages'
+export const asset = (f: string) => import.meta.env.BASE_URL + f
 
 export const errorText = (e: unknown) => { const k = 'e.' + (e instanceof Error ? e.message : ''); return t(has(k) ? k : 'e.other') }
 
 export async function api<R = unknown>(method: string, url: string, body?: object): Promise<R> {
+  if (LOCAL) return localApi(method, url, body) as Promise<R>
   const res = await fetch(url.startsWith('/api') ? url : '/api/v1' + url, { method, ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Error('network') })
   const data = await res.json().catch(() => ({}))
   if (res.status === 401 && data.error === 'signed_out') dispatchEvent(new Event('signed-out'))

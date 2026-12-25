@@ -21,9 +21,9 @@ export type SiteResult = {
   parking: number | null
 }
 
-const SCALE = 10_000 // clipper works on whole numbers: tenths of a millimetre
+export const SCALE = 10_000 // clipper works on whole numbers: tenths of a millimetre
 const MIN_SIDE = 0.1, SLIVER = 0.01
-const signedArea = (p: Point[]) => p.reduce((s, [x, y], i) => { const [a, b] = p[(i + 1) % p.length]; return s + x * b - a * y }, 0) / 2
+export const signedArea = (p: Point[]) => p.reduce((s, [x, y], i) => { const [a, b] = p[(i + 1) % p.length]; return s + x * b - a * y }, 0) / 2
 const next = <T>(a: T[], i: number) => a[(i + 1) % a.length]
 const prev = (n: number, i: number) => (i + n - 1) % n
 const cross = (a: Point, b: Point) => a[0] * b[1] - a[1] * b[0]
@@ -36,7 +36,7 @@ function touches(a: Point, b: Point, c: Point, d: Point) {
   const [s1, s2, s3, s4] = [side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b)]
   return (s1 !== s2 && s3 !== s4) || (!s1 && on(a, b, c)) || (!s2 && on(a, b, d)) || (!s3 && on(c, d, a)) || (!s4 && on(c, d, b))
 }
-const lengthsOf = (p: Point[]) => p.map((a, i) => Math.hypot(...sub(next(p, i), a)))
+export const lengthsOf = (p: Point[]) => p.map((a, i) => Math.hypot(...sub(next(p, i), a)))
 /** Angle inside the plot at each corner, in degrees */
 function corners(p: Point[], turn: number) {
   return p.map((v, i) => {
@@ -45,7 +45,7 @@ function corners(p: Point[], turn: number) {
   })
 }
 
-function boundaryIssues(p: Point[]): Issue[] {
+export function boundaryIssues(p: Point[]): Issue[] {
   if (p.length < 3) return [{ level: 'error', code: 'too_few_points' }]
   const short = lengthsOf(p).findIndex(l => l < MIN_SIDE)
   if (short >= 0) return [{ level: 'error', code: 'side_too_short', edge: short }]

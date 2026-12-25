@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { type AuditEntry, FEATURES, PERMISSIONS, type Permission, type Project, type Role, STAGES, STATUSES, TYPES, type User } from '@mmg/schema'
 import './style.css'
 import { type Key, lang, setLang, t } from './text.ts'
-import { api, Cancel, Dialog, errorText, Field, Form, Head, Loaded, Options, useLoad } from './ui.tsx'
+import { api, asset, Cancel, Dialog, errorText, Field, Form, Head, Loaded, LOCAL, Options, useLoad } from './ui.tsx'
 import { Site } from './site.tsx'
 
 type Me = { id: string; name: string; email: string; role: string; permissions: Permission[] }
@@ -87,7 +87,7 @@ function Settings() {
 }
 
 function Gate({ setup, onIn, toggle }: { setup: boolean; onIn: () => void; toggle: ReactNode }) {
-  return <div className="gate"><div className="brand"><img src="/logo.png" alt="MMG" /><h1>{t('app')}</h1></div><div style={{ display: 'grid' }}><div style={{ margin: 'auto', width: '100%' }}>
+  return <div className="gate"><div className="brand"><img src={asset('logo.png')} alt="MMG" /><h1>{t('app')}</h1></div><div style={{ display: 'grid' }}><div style={{ margin: 'auto', width: '100%' }}>
     <Form submit={setup ? 'createAdmin' : 'signIn'} extra={toggle} onSend={async d => { if (setup) await api('POST', '/setup', d); await api('POST', '/api/auth/sign-in/email', { email: d.email, password: d.password }); onIn() }}>
       <h2 style={{ marginTop: 0 }}>{t(setup ? 'setupTitle' : 'signIn')}</h2>{setup && <p className="mut">{t('setupHint')}</p>}
       {setup && <Field label="name"><input name="name" required minLength={2} autoComplete="name" /></Field>}
@@ -96,6 +96,7 @@ function Gate({ setup, onIn, toggle }: { setup: boolean; onIn: () => void; toggl
     </Form></div></div></div>
 }
 
+const EDITION = 'https://github.com/omarabughaly27224-collab/mmg-platform'
 const PAGES: { key: Key; need?: Permission; el: (p: { me: Me }) => ReactNode }[] = [
   { key: 'projects', need: 'projects:view', el: Projects }, { key: 'users', need: 'users:manage', el: Users }, { key: 'roles', need: 'users:manage', el: Roles },
   { key: 'audit', need: 'audit:view', el: Audit }, { key: 'settings', el: Settings },
@@ -114,8 +115,8 @@ function App() {
   if (error !== undefined) return <main><p className="err" role="alert">{errorText(error)}</p><button className="btn" onClick={start}>{t('retry')}</button></main>
   if (me === undefined) return <main role="status">{t('loading')}</main>
   if (!me) return <Gate setup={setup} onIn={start} toggle={toggle} />
-  const pages = PAGES.filter(p => !p.need || me.permissions.includes(p.need)), plot = hash.startsWith('site/') && me.permissions.includes('designs:view') ? hash.slice(5) : '', page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
-  return <div className="shell"><aside className="side"><img src="/logo.png" alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}</a>)}</nav>
-    <div className="me"><b>{me.name}</b><span>{roleName(me.role)}</span><br />{toggle}<button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button></div></aside><main key={plot || page.key}>{plot ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : <Page me={me} />}</main></div>
+  const pages = PAGES.filter(p => (!LOCAL || p.key === 'projects') && (!p.need || me.permissions.includes(p.need))), plot = hash.startsWith('site/') && me.permissions.includes('designs:view') ? hash.slice(5) : '', page = pages.find(p => p.key === (plot ? 'projects' : hash)) ?? pages[0], Page = page.el
+  return <div className="shell"><aside className="side"><img src={asset('logo.png')} alt="MMG" /><nav>{pages.map(p => <a key={p.key} href={'#' + p.key} aria-current={p === page ? 'page' : undefined}>{t(p.key)}</a>)}</nav>
+    <div className="me">{LOCAL ? <a href={EDITION}>GitHub</a> : <><b>{me.name}</b><span>{roleName(me.role)}</span></>}<br />{toggle}{!LOCAL && <button onClick={() => api('POST', '/api/auth/sign-out', {}).then(() => { location.hash = ''; setSetup(false); setMe(null) }, setError)}>{t('signOut')}</button>}</div></aside><main key={plot || page.key}>{LOCAL && <p className="note">{t('localNote')}</p>}{plot ? <Site id={plot} canEdit={me.permissions.includes('designs:edit')} /> : <Page me={me} />}</main></div>
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

@@ -269,7 +269,7 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
     }, {}),
   }))
 
-  const dist = fileURLToPath(new URL('../../web/dist', import.meta.url))
+  const dist = process.env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)) // tests use their own build
   if (existsSync(dist)) app.register(fastifyStatic, { root: dist })
   app.setNotFoundHandler((_req, reply: FastifyReply) => reply.code(404).send({ error: 'not_found' }))
   return Object.assign(app, { routeList: routes })

@@ -1,1 +1,13 @@
-{ "name": "@mmg/engine", "version": "0.1.0", "private": true, "type": "module", "exports": "./site.ts", "dependencies": { "@mmg/schema": "0.1.0", "clipper2-ts": "3.0.1" } }
+{
+  "name": "@mmg/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@mmg/schema": "0.1.0",
+    "clipper2-ts": "3.0.1"
+  }
+}
