@@ -31,7 +31,7 @@ The browser and the server use the same engine. The server recalculates on every
 | Test | Result |
 | --- | --- |
 | Type check | Passed |
-| Engine, server and database tests | 57 of 57 passed |
+| Engine, server and database tests | 58 of 58 passed |
 | Browser journeys in Chrome | 2 of 2 passed |
 
 Problems found by testing and fixed: a wrong message for a boundary that folds back, and a drawing area taller than a laptop screen.

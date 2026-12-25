@@ -41,6 +41,14 @@ describe('area after setbacks, against hand calculations', () => {
   })
 })
 
+test('a very sharp corner pointing into the plot does not cut the land beyond the setback', () => {
+  // 40 x 40 with a narrow notch, 2 m all round. By hand: 36 x 36, less the notch widened by 2 m and rounded at its tip (94.57)
+  const r = analyseSite(site([[0, 0], [40, 0], [40, 40], [21, 40], [20, 20], [19, 40], [0, 40]], 2))
+  expect(r.buildable.length).toBe(1)
+  expect(Math.abs(r.buildableArea - (1296 - 94.57))).toBeLessThan(0.05)
+  expect(r.issues.map(x => x.code)).toContain('sharp_corner')
+})
+
 test('random plots: no buildable point is too close to the boundary, and none far from it is lost', () => {
   let seed = 7, points = 0
   const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
