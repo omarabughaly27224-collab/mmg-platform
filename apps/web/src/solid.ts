@@ -20,16 +20,16 @@ export function solids(m: Model, open: number | null, plans?: Map<number, UnitPl
   for (const f of m.floors) {
     if (open !== null && f.level > open) continue
     if (f.level === open) {
-      out.push({ kind: 'slab', level: f.level, geometry: prism(f.outline, f.bottom, 0.1) })
+      out.push({ kind: 'slab', level: f.level, geometry: prism(f.slab, f.bottom, 0.1) })
       for (const s of f.spaces) if (s.kind === 'unit' && plans?.has(s.number)) {
         // With rooms known, a unit is shown as coloured floors and low walls
         for (const r of plans.get(s.number)!.rooms) {
           out.push({ kind: r.kind, level: f.level, geometry: prism(r.shape, f.bottom + 0.1, 0.04) })
           for (const q of r.shape) q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 0.05) out.push({ kind: 'partition', level: f.level, geometry: new BoxGeometry(l + 0.12, 1.1, 0.12).rotateY(Math.atan2(b[1] - a[1], b[0] - a[0])).translate((a[0] + b[0]) / 2, f.bottom + 0.65, -(a[1] + b[1]) / 2) }) })
         }
-      } else if (s.shape.length) out.push({ kind: s.kind, level: f.level, geometry: prism(s.shape, f.bottom + 0.1, s.kind === 'corridor' || s.kind === 'parking' ? 0.05 : 1.1) })
-    } else if (f.level < 0) out.push({ kind: 'basement', level: f.level, geometry: prism(f.outline, f.bottom, f.height) })
-    else out.push({ kind: 'wall', level: f.level, geometry: prism(f.outline, f.bottom, f.height - SLAB) }, { kind: 'slab', level: f.level, geometry: prism(f.outline, f.bottom + f.height - SLAB, SLAB) })
+      } else if (s.shape.length && s.kind !== 'shaft') out.push({ kind: s.kind, level: f.level, geometry: prism(s.shape, f.bottom + 0.1, s.kind === 'corridor' || s.kind === 'parking' ? 0.05 : 1.1) })
+    } else if (f.level < 0) out.push({ kind: 'basement', level: f.level, geometry: prism(f.slab, f.bottom, f.height) })
+    else out.push({ kind: 'wall', level: f.level, geometry: prism(f.slab, f.bottom, f.height - SLAB) }, { kind: 'slab', level: f.level, geometry: prism(f.slab, f.bottom + f.height - SLAB, SLAB) })
   }
   for (const o of m.openings) {
     if (open !== null && o.level >= open) continue

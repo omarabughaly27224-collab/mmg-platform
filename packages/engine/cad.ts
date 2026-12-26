@@ -6,7 +6,7 @@ import { boundaryIssues, type Point, signedArea } from './site.ts'
 
 const n = (x: number) => { const s = (Math.round(x * 1e6) / 1e6).toString(); return s.includes('.') || s.includes('e') ? s : s + '.0' }
 const name = (l: number) => l < 0 ? `BASEMENT ${-l}` : l === 0 ? 'GROUND' : `FLOOR ${l}`
-const LAYERS = { PLOT: 3, OUTLINE: 7, UNIT: 2, SHOP: 5, CORE: 8, CORRIDOR: 9, SERVICES: 8, PARKING: 4, ROOM: 6, TEXT: 7 }
+const LAYERS = { PLOT: 3, OUTLINE: 7, UNIT: 2, SHOP: 5, CORE: 8, CORRIDOR: 9, SERVICES: 8, PARKING: 4, SHAFT: 1, ROOM: 6, TEXT: 7 }
 
 /** Every floor plan side by side, in metres. Layers start with MMG-. */
 export function toDxf(m: Model, plot: Point[], b?: BuildingInput, usage: SiteInput['usage'] = 'residential'): string {
@@ -93,7 +93,7 @@ export function toIfc(m: Model, project: string, design: string, when = new Date
   for (const f of m.floors) {
     const at = place(buildPlace, add(`IFCAXIS2PLACEMENT3D(${pt(0, 0, f.bottom)},$,$)`)), storey = root('IFCBUILDINGSTOREY', `${str(name(f.level))},$,$,${at},$,$,.ELEMENT.,${n(f.bottom)}`), inside: string[] = [], rooms: string[] = []
     storeys.push(storey)
-    inside.push(root('IFCSLAB', `'Floor slab',$,$,${place(at)},${solid(f.outline, -SLAB, SLAB)},$,.FLOOR.`))
+    inside.push(root('IFCSLAB', `'Floor slab',$,$,${place(at)},${solid(f.slab, -SLAB, SLAB)},$,.FLOOR.`))
     if (f.level >= 0) for (const [i, side] of m.walls.entries()) {
       if (f.level < m.blocks[side.block].from || f.level > m.blocks[side.block].to) continue
       const { start: a, end: b, length: l } = side, u: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], w: Point = [-u[1], u[0]], box = (from: number, to: number, d0: number, d1: number): Point[] => [[from, d0], [to, d0], [to, d1], [from, d1]].map(([x, y]): Point => [a[0] + u[0] * x + w[0] * y, a[1] + u[1] * x + w[1] * y])

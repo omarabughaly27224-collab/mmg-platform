@@ -81,6 +81,9 @@ const rooms = z.record(z.string().regex(/^\d{1,2}$/), roomPlan).optional() // by
 /** A group of floors that differs from the typical floor. `cover` is its share of the building's footprint, in percent. */
 export const floorGroup = z.strictObject({ from: z.int().min(1).max(199), to: z.int().min(1).max(199), cover: z.number().min(10).max(100), units: z.int().min(1).max(24), mix: unitMix, arrange, rooms })
   .refine(g => g.from <= g.to, { path: ['to'] })
+/** An air shaft. Its middle is given as shares of the building's length and depth, its size in metres. */
+export const shaft = z.strictObject({ along: z.number().min(0).max(1), across: z.number().min(0).max(1), width: z.number().min(0.5).max(20), depth: z.number().min(0.5).max(20) })
+export type Shaft = z.infer<typeof shaft>
 export type FloorGroup = z.infer<typeof floorGroup>
 export const buildingInput = z.strictObject({
   /** Share of the largest footprint the limits allow, in percent. Ignored when `outline` is set */
@@ -110,6 +113,7 @@ export const buildingInput = z.strictObject({
   cores: z.array(corePlace).max(4).optional(), // further stair and lift cores
   corridorAt: z.number().min(15).max(85).optional(), // percent of the floor on the first side of the corridor
   crossings: z.array(z.number().min(0.02).max(0.98)).max(4).optional(), // corridors across the main one, as shares of its length
+  shafts: z.array(shaft).max(16).optional(), // open from the ground floor to the sky
   groups: z.array(floorGroup).max(10).optional(), // where two overlap, the later one counts
 })
 export type BuildingInput = z.infer<typeof buildingInput>

@@ -1,10 +1,10 @@
 // Rooms inside one unit. A unit is split by walls, each wall making two parts, so rooms always fill it with no gaps.
 import { FillRule, intersect } from 'clipper2-ts'
-import type { BuildingInput, RoomKind, RoomNode, RoomPlan, SiteInput } from '@mmg/schema'
-import { areaOf, type Floor, fromGrid, type Space, toGrid } from './building.ts'
+import type { BuildingInput, RoomKind, RoomNode, RoomPlan, Shaft, SiteInput } from '@mmg/schema'
+import { areaOf, buildModel, type Floor, fromGrid, shaftPlaces, type Space, toGrid } from './building.ts'
 import { type Issue, type Point, SCALE, signedArea } from './site.ts'
 
-export type Room = { node: number; kind: RoomKind; shape: Point[][]; area: number; window: boolean; door: boolean }
+export type Room = { node: number; kind: RoomKind; shape: Point[][]; area: number; window: boolean; air: boolean; door: boolean }
 /** A wall that can be moved. `from` and `to` are its ends, before the unit's outline cuts it. */
 export type RoomWall = { node: number; cut: 'u' | 't'; from: Point; to: Point }
 export type Door = { at: Point; angle: number; width: number; entrance: boolean; index: number }
@@ -35,6 +35,14 @@ function measure(f: Floor, unit: Space): UnitBox {
   return { axis: g.axis, u0, u1, edge, depth, side, entry: door ? mid(door) : fromGrid(g, [(u0 + u1) / 2, edge]), entryAngle: door ? Math.atan2(door.b[1] - door.a[1], door.b[0] - door.a[0]) : g.axis }
 }
 
+/** Metres along the corridor taken by shafts, and cores beside them, at each end of a unit */
+function margins(f: Floor, b: UnitBox): [number, number] {
+  if (!f.spaces.some(s => s.kind === 'shaft')) return [0, 0]
+  const W = b.u1 - b.u0, taken = f.spaces.filter(s => (s.kind === 'shaft' || s.kind === 'core') && s.shape.length).map(s => { const q = s.shape.flat().map(p => toUnit(b, p)), xs = q.map(p => p[0] * W), ys = q.map(p => p[1] * b.depth); return { a: Math.min(...xs), z: Math.max(...xs), near: Math.min(...ys) < 1 && Math.max(...ys) > 0.5, shaft: s.kind === 'shaft' } }).filter(x => x.near && x.z > 0.05 && x.a < W - 0.05)
+  const walk = (list: { a: number; z: number; shaft: boolean }[]) => { let m = 0, found = false; for (const x of list.sort((p, q) => p.a - q.a)) if (x.a <= m + 0.3 && x.z > m) { m = x.z; found = x.shaft } return found && m < W * 0.6 ? m : 0 }
+  return [walk([...taken]), walk(taken.map(x => ({ ...x, a: W - x.z, z: W - x.a })))]
+}
+
 type Tree = RoomKind | { cut: 'u' | 't'; at: number; a: Tree; b: Tree }
 function flatten(t: Tree): RoomNode[] { const out: RoomNode[] = [], add = (x: Tree): number => { const i = out.push(typeof x === 'string' ? { kind: x } : { cut: x.cut, at: Math.max(0.02, Math.min(0.98, Math.round(x.at * 1e4) / 1e4)), a: 0, b: 0 }) - 1; if (typeof x !== 'string') { const n = out[i] as Extract<RoomNode, { cut: string }>; n.a = add(x.a); n.b = add(x.b) } return i }; add(t); return out }
 /** Rooms in a row with the given widths in metres */
@@ -42,7 +50,14 @@ function row(list: [Tree, number][]): Tree { if (list.length === 1) return list[
 
 /** A starting layout. In a unit with a bend, a room can fall outside it; the largest spare room then takes over the missing use. */
 export function suggestRooms(f: Floor, unit: Space, usage: SiteInput['usage']): RoomPlan {
-  let plan = template(f, unit, usage)
+  const first = suggest(f, unit, usage, true)
+  if (!margins(f, measure(f, unit)).some(Boolean)) return first
+  // Beside a shaft there are two layouts to choose from: closed rooms count most, then rooms without air
+  const score = (p: RoomPlan) => { const r = planUnit(f, unit, usage, p).rooms; return r.filter(x => !x.door).length * 100 + r.filter(x => ['kitchen', 'bath'].includes(x.kind) && !x.window && !x.air).length }, other = suggest(f, unit, usage, false)
+  return score(other) < score(first) ? other : first
+}
+function suggest(f: Floor, unit: Space, usage: SiteInput['usage'], shafts: boolean): RoomPlan {
+  let plan = template(f, unit, usage, shafts)
   for (const need of (['living', 'kitchen', 'bath'] as const).filter(k => plan.nodes.some(n => 'kind' in n && n.kind === k))) {
     const seen = planUnit(f, unit, usage, plan).rooms
     if (seen.some(r => r.kind === need)) continue
@@ -52,15 +67,27 @@ export function suggestRooms(f: Floor, unit: Space, usage: SiteInput['usage']): 
   return plan
 }
 /** Services by the corridor, a hall, then living and bedrooms by the windows. Sizes are common ones, not MMG data. */
-function template(f: Floor, unit: Space, usage: SiteInput['usage']): RoomPlan {
+function template(f: Floor, unit: Space, usage: SiteInput['usage'], shafts: boolean): RoomPlan {
   const b = measure(f, unit), W = b.u1 - b.u0, T = b.depth, at = Math.max(0, Math.min(W, toUnit(b, b.entry)[0] * W)), business = usage === 'commercial' || usage === 'administrative' || usage === 'medical'
   const most = Math.max(1, Math.floor(W / 3)), beds = business ? 0 : Math.min(most - 1, unit.area < 55 ? 0 : unit.area < 90 ? 1 : unit.area < 140 ? 2 : unit.area < 200 ? 3 : 4)
   let front: [Tree, number][] = business ? Array.from({ length: Math.max(1, Math.min(8, Math.round(W / 4))) }, (): [Tree, number] => ['office', 1]) : [['living', beds ? 1.5 : 1], ...Array.from({ length: beds }, (_, i): [Tree, number] => [i === beds - 1 ? 'master' : 'bed', i === beds - 1 ? 1.15 : 1])]
   if (at > W / 2) front = front.reverse()
   if (T < 4.2 || W < 4) return { nodes: flatten(W >= T ? row(at > W / 2 ? [['bath', 1], [front[0][0], 2]] : [[front[0][0], 2], ['bath', 1]]) : { cut: 't', at: 0.35, a: 'bath', b: front[0][0] }) }
   // Entrance where the door is, kitchen on the wider side of it, bathrooms on the other
-  const lobby = Math.min(1.8, W * 0.3), start = Math.max(0, Math.min(W - lobby, at - lobby / 2)), left = start, right = W - start - lobby
+  const lobby = Math.min(1.8, W * 0.3), [ml, mr] = shafts ? margins(f, b) : [0, 0], start = Math.max(ml, Math.min(W - mr - lobby, at - lobby / 2)), left = start - ml, right = W - mr - start - lobby
   const services = (w: number, big: boolean): [Tree, number][] => w < 1.2 ? [] : big ? w > 5.4 && unit.area > 170 ? [['kitchen', w * 0.45], ['bath', w * 0.3], ['maid', w * 0.25]] : w > 3.4 ? [['kitchen', w * 0.6], ['bath', w * 0.4]] : [['kitchen', w]] : w > 4 ? [['bath', w / 2], ['store', w / 2]] : [['bath', w]]
+  if (ml || mr) {
+    // Beside a shaft the bathroom and kitchen lie one behind the other, so both open on it
+    const stack = T >= 8, wet: Tree = stack ? { cut: 't', at: 0.42, a: 'bath', b: 'kitchen' } : 'kitchen', main = left < 1.6 ? 1 : right < 1.6 ? 0 : ml && mr ? left >= right ? 0 : 1 : ml ? 0 : 1
+    // The other side: a bedroom where it has a facade, or a second bathroom in a large unit
+    const facade = (s: number) => shared(unit.shape, f.outline).some(e => e.length > 1.5 && [e.a, e.b].every(p => Math.abs(toUnit(b, p)[0] - s) < 0.01)), far = (w: number, s: number): [Tree, number][] => {
+      const [kind, most]: [RoomKind, number] = stack && unit.area < 140 ? facade(s) && w > 2.8 ? ['bed', 4.5] : ['store', w] : ['bath', 2.4]
+      return w - most > 1.2 ? [['store', w - most], [kind, most]] : [[kind, w]]
+    }
+    const part = (w: number, m: number, s: number): [Tree, number][] => w < 1.2 ? [] : s === main ? w > 5 ? [['store', w - 3.6], [wet, 3.6 + m]] : [[wet, w + m]] : m ? stack && unit.area > 140 ? [[{ cut: 't', at: 0.5, a: 'bath', b: 'bath' }, w + m]] : [['bath', w + m]] : far(w, s)
+    const a = part(left, ml, 0).reverse(), z = part(right, mr, 1), spare = (left < 1.2 ? left + ml : 0) + (right < 1.2 ? right + mr : 0), back = row([...a, ['entry', lobby + spare], ...z]), deep = stack ? 3.6 : Math.max(2, Math.min(3, T * 0.3))
+    return { nodes: flatten(T < 6.4 ? { cut: 't', at: 2 / T, a: back, b: row(front) } : { cut: 't', at: deep / T, a: back, b: { cut: 't', at: 1.3 / (T - deep), a: 'hall', b: row(front) } }) }
+  }
   const l = services(left, left >= right).reverse(), r = services(right, right > left), extra = (left < 1.2 ? left : 0) + (right < 1.2 ? right : 0), back = row([...l, ['entry', lobby + extra], ...r]), rooms = row(front)
   if (T < 6.4) return { nodes: flatten({ cut: 't', at: 2 / T, a: back, b: rooms }) }
   const deep = Math.max(2, Math.min(3, T * 0.3))
@@ -69,10 +96,10 @@ function template(f: Floor, unit: Space, usage: SiteInput['usage']): RoomPlan {
 
 const PASSAGE = ['hall', 'entry', 'living'], NEEDS_WINDOW = ['living', 'master', 'bed', 'office'], DOOR = 0.9
 export function planUnit(f: Floor, unit: Space, usage: SiteInput['usage'], saved?: RoomPlan): UnitPlan {
-  const box = measure(f, unit), plan = saved ?? suggestRooms(f, unit, usage), rooms: Room[] = [], walls: RoomWall[] = [], issues: Issue[] = []
+  const box = measure(f, unit), plan = saved ?? suggestRooms(f, unit, usage), rooms: Room[] = [], walls: RoomWall[] = [], issues: Issue[] = [], shafts = f.spaces.filter(s => s.kind === 'shaft').flatMap(s => s.shape)
   const visit = (i: number, x0: number, y0: number, x1: number, y1: number) => {
     const n = plan.nodes[i]
-    if ('kind' in n) { const shape = clip(unit.shape, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => inUnit(box, p as Point))), area = areaOf(shape); if (area > 0.3) rooms.push({ node: i, kind: n.kind, shape, area, window: shared(shape, f.outline).some(e => e.length > 0.8), door: false }); return }
+    if ('kind' in n) { const shape = clip(unit.shape, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => inUnit(box, p as Point))), area = areaOf(shape); if (area > 0.3) rooms.push({ node: i, kind: n.kind, shape, area, window: shared(shape, f.outline).some(e => e.length > 0.8), air: shared(shape, shafts).some(e => e.length > 0.6), door: false }); return }
     if (n.cut === 'u') { const x = x0 + (x1 - x0) * n.at; walls.push({ node: i, cut: 'u', from: inUnit(box, [x, y0]), to: inUnit(box, [x, y1]) }); visit(n.a, x0, y0, x, y1); visit(n.b, x, y0, x1, y1) }
     else { const y = y0 + (y1 - y0) * n.at; walls.push({ node: i, cut: 't', from: inUnit(box, [x0, y]), to: inUnit(box, [x1, y]) }); visit(n.a, x0, y0, x1, y); visit(n.b, x0, y, x1, y1) }
   }
@@ -103,9 +130,10 @@ export function planUnit(f: Floor, unit: Space, usage: SiteInput['usage'], saved
   }
   const open = new Set([first]); for (let more = true; more;) { more = false; for (const [i, j] of links) if (open.has(i) !== open.has(j)) { open.add(i); open.add(j); more = true } }
   rooms.forEach((r, i) => { r.door = open.has(i) })
-  const closed = rooms.filter(r => !r.door).length, dark = rooms.filter(r => NEEDS_WINDOW.includes(r.kind) && !r.window).length
+  const closed = rooms.filter(r => !r.door).length, dark = rooms.filter(r => NEEDS_WINDOW.includes(r.kind) && !r.window).length, airless = rooms.filter(r => (r.kind === 'kitchen' || r.kind === 'bath') && !r.window && !r.air).length
   if (closed) issues.push({ level: 'check', code: 'room_closed', values: { unit: unit.number, rooms: closed } })
   if (dark) issues.push({ level: 'check', code: 'room_dark', values: { unit: unit.number, rooms: dark } })
+  if (airless) issues.push({ level: 'check', code: 'room_airless', values: { unit: unit.number, rooms: airless } })
   return { plan, rooms, walls, doors, edges, issues, box }
 }
 
@@ -135,6 +163,12 @@ export const groupAt = (b: BuildingInput, level: number) => level > 0 ? b.groups
 export function floorPlans(f: Floor, b: BuildingInput, usage: SiteInput['usage']): Map<number, UnitPlan> {
   const own = b.groups?.[groupAt(b, f.level)] ?? b
   return new Map(f.grid ? f.spaces.filter(s => s.kind === 'unit' && s.shape.length).map(s => [s.number, planUnit(f, s, usage, own.rooms?.[s.number - 1])]) : [])
+}
+/** Shafts for a design, on every floor it has. One that would close off a unit or a room is left out. */
+export function suggestShafts(site: SiteInput, b: BuildingInput): Shaft[] {
+  const at = (shafts?: Shaft[]) => { const x = { ...b, floors: Math.min(b.floors, 2), groups: undefined, shafts }, m = buildModel(site, x); return { m, bad: m.issues.filter(i => ['unit_no_access', 'unit_split', 'shaft_cut'].includes(i.code)).length + [...floorPlans(m.floors.at(-1)!, x, site.usage).values()].flatMap(u => u.rooms).filter(r => !r.door).length } }
+  const allowed = at().bad
+  return shaftPlaces(buildModel(site, { ...b, shafts: undefined })).reduce<Shaft[]>((kept, x) => at([...kept, x]).bad > allowed ? kept : [...kept, x], [])
 }
 /** Percent of the floor on the first side of a corridor whose middle is at `v` */
 export function corridorShare(f: Floor, v: number): number {
