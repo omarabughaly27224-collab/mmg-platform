@@ -50,6 +50,13 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   await page.getByLabel('افتح دورًا').selectOption(''); const area = await figure(page, 'NSA').textContent(), old = await parts()
   await page.getByLabel('طراز الواجهة').selectOption({ label: 'طراز 9Hub' }); await expect.poll(parts).not.toBe(old); await expect(figure(page, 'NSA')).toHaveText(area!)
 
+  // units of different sizes, and a smaller top floor; both change the figures at once
+  await page.getByLabel('كل وحدة بمساحة مختلفة', { exact: true }).check(); const first = await page.getByLabel('المطلوب (م²) 1', { exact: true }).inputValue()
+  await page.getByLabel('المطلوب (م²) 1', { exact: true }).fill(String(Number(first) + 25)); await expect(page.locator('.mixes td.num').first()).not.toHaveText(first + ' m²')
+  await page.getByLabel('كل وحدة بمساحة مختلفة', { exact: true }).uncheck()
+  await page.getByRole('button', { name: 'أضف أدوارًا مختلفة' }).click(); await expect(figure(page, 'GFA')).toHaveText('1,620 m²') // 3 floors of 450 and one of 270
+  await page.getByRole('button', { name: 'حذف المجموعة' }).click(); await expect(figure(page, 'GFA')).toHaveText('1,800 m²')
+
   // edit the shape by hand: drag one corner of the plan
   await page.getByRole('button', { name: 'عدّل الشكل يدويًا' }).click()
   const corner = page.getByRole('button', { name: /^الركن 1,/ }); await corner.scrollIntoViewIfNeeded()

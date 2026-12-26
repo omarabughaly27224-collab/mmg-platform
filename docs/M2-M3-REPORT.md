@@ -50,7 +50,8 @@ Found by looking at the result and fixed: on an L-shaped plot, one proposal had 
 
 - One corridor and one core per floor. Large or complex buildings need more.
 - Units are zones with an area. There are no rooms, walls or doors inside them.
-- Typical floors are identical. There are no setbacks on upper floors.
+- Unit sizes can differ, and up to ten groups of floors can differ in size and division (added 26 December). All floors share one core position and one corridor line.
+- Floors above the ground can only be smaller than the footprint, not shaped freely.
 - GFA, BUA and NSA follow the definitions in the plan, which MMG has not confirmed.
 - Default sizes, such as a 5 x 5 m core and 30 m² for each parking space, are assumptions the user can change.
 - These are concept designs. A licensed engineer must review them.

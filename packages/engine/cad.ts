@@ -86,13 +86,14 @@ export function toIfc(m: Model, project: string, design: string, when = new Date
     const items = rings.filter(r => signedArea(r) > 0).map((r, i) => { const o = line(r), prof = !i && holes.length ? add(`IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,${o},${refs(holes)})`) : add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${o})`); return add(`IFCEXTRUDEDAREASOLID(${prof},${add(`IFCAXIS2PLACEMENT3D(${pt(0, 0, bottom)},$,$)`)},${up},${n(height)})`) })
     return add(`IFCPRODUCTDEFINITIONSHAPE($,$,${refs([add(`IFCSHAPEREPRESENTATION(${context},'Body','SweptSolid',${refs(items)})`)])})`)
   }
-  const SLAB = 0.2, WALL = 0.25, storeys: string[] = [], corners = m.footprint.length
+  const SLAB = 0.2, WALL = 0.25, storeys: string[] = []
   for (const f of m.floors) {
     const at = place(buildPlace, add(`IFCAXIS2PLACEMENT3D(${pt(0, 0, f.bottom)},$,$)`)), storey = root('IFCBUILDINGSTOREY', `${str(name(f.level))},$,$,${at},$,$,.ELEMENT.,${n(f.bottom)}`), inside: string[] = [], rooms: string[] = []
     storeys.push(storey)
     inside.push(root('IFCSLAB', `'Floor slab',$,$,${place(at)},${solid(f.outline, -SLAB, SLAB)},$,.FLOOR.`))
-    if (f.level >= 0) for (let i = 0; i < corners; i++) {
-      const a = m.footprint[i], b = m.footprint[(i + 1) % corners], l = m.sides[i], u: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], w: Point = [-u[1], u[0]], box = (from: number, to: number, d0: number, d1: number): Point[] => [[from, d0], [to, d0], [to, d1], [from, d1]].map(([x, y]): Point => [a[0] + u[0] * x + w[0] * y, a[1] + u[1] * x + w[1] * y])
+    if (f.level >= 0) for (const [i, side] of m.walls.entries()) {
+      if (f.level < m.blocks[side.block].from || f.level > m.blocks[side.block].to) continue
+      const { start: a, end: b, length: l } = side, u: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], w: Point = [-u[1], u[0]], box = (from: number, to: number, d0: number, d1: number): Point[] => [[from, d0], [to, d0], [to, d1], [from, d1]].map(([x, y]): Point => [a[0] + u[0] * x + w[0] * y, a[1] + u[1] * x + w[1] * y])
       const wall = root('IFCWALL', `${str(`Wall ${i + 1}`)},$,$,${place(at)},${solid([box(0, l, 0, WALL)], 0, f.height - SLAB)},$,.STANDARD.`); inside.push(wall)
       for (const o of m.openings.filter(o => o.level === f.level && o.side === i)) {
         const z = o.bottom - f.bottom, h = Math.min(o.height, f.height - SLAB - z - 0.02), hole = root('IFCOPENINGELEMENT', `'Opening',$,$,${place(at)},${solid([box(o.from, o.from + o.width, -0.05, WALL + 0.05)], z, h)},$,.OPENING.`), body = solid([box(o.from, o.from + o.width, 0.08, 0.14)], z, h)

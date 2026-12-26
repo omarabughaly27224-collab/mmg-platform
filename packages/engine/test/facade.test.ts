@@ -11,7 +11,7 @@ test('facade parts stay on their wall and never change an area', () => {
     expect(parts.length > 0, name).toBe(style !== 'plain')
     expect(m.areas).toEqual(buildModel(s, { ...b, style: 'plain' }).areas)
     for (const x of parts) {
-      expect(x.along, name).toBeGreaterThanOrEqual(-0.01); expect(x.along + x.width, `${name} ${x.material}`).toBeLessThanOrEqual(m.sides[x.side] + 0.01)
+      expect(x.along, name).toBeGreaterThanOrEqual(-0.01); expect(x.along + x.width, `${name} ${x.material}`).toBeLessThanOrEqual(m.walls[x.side].length + 0.01)
       expect(x.bottom).toBeGreaterThanOrEqual(0); expect(x.out + x.depth, `${name} ${x.material}`).toBeLessThanOrEqual(MAX_PROJECTION)
       expect(x.bottom + x.height, `${name} ${x.material}`).toBeLessThanOrEqual(m.areas.height + (x.material === 'sign' ? 2 : MAX_PARAPET))
       expect(Object.values(x).some(v => typeof v === 'number' && !Number.isFinite(v))).toBe(false)

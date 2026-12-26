@@ -26,7 +26,7 @@ export function solids(m: Model, open: number | null): Solid[] {
   }
   for (const o of m.openings) {
     if (open !== null && o.level >= open) continue
-    const a = m.footprint[o.side], b = m.footprint[(o.side + 1) % m.footprint.length], l = m.sides[o.side], u: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], along = o.from + o.width / 2
+    const { start: a, end: b, length: l } = m.walls[o.side], u: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], along = o.from + o.width / 2
     const g = new BoxGeometry(o.width, o.height, 0.12)
     g.rotateY(Math.atan2(u[1], u[0])).translate(a[0] + u[0] * along, o.bottom + o.height / 2, -(a[1] + u[1] * along))
     out.push({ kind: o.kind === 'door' ? 'door' : 'glass', level: o.level, geometry: g })
@@ -55,6 +55,6 @@ export function partShape(m: Model, p: Part): BufferGeometry {
     // a lit pane shows one whole room, so its picture is stretched to fit
     if (p.material !== 'lit') for (let i = 0; i < 24; i++) uv.setXY(i, uv.getX(i) * (i < 8 ? p.depth : p.width), uv.getY(i) * (i >= 8 && i < 16 ? p.depth : p.height))
   }
-  const a = m.footprint[p.side], b = m.footprint[(p.side + 1) % m.footprint.length], l = m.sides[p.side], ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, at = p.along + p.width / 2
+  const { start: a, end: b, length: l } = m.walls[p.side], ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, at = p.along + p.width / 2
   return g.rotateY(Math.atan2(uy, ux)).translate(a[0] + ux * at, p.bottom, -(a[1] + uy * at))
 }

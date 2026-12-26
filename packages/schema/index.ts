@@ -58,6 +58,12 @@ export type SiteInput = z.infer<typeof siteInput>
 /** Facade looks taken from MMG's own projects. Designs saved before this existed have none, and get the first one. */
 export const STYLES = ['wesal', 'azha', 'hub', 'plain'] as const
 export const GROUND_USES = ['units', 'shops', 'services'] as const
+/** Wanted area of each unit on a floor, in m². Real areas follow the space there is. */
+const unitMix = z.array(z.number().min(15).max(5000)).min(1).max(24).optional()
+/** A group of floors that differs from the typical floor. `cover` is its share of the building's footprint, in percent. */
+export const floorGroup = z.strictObject({ from: z.int().min(1).max(199), to: z.int().min(1).max(199), cover: z.number().min(10).max(100), units: z.int().min(1).max(24), mix: unitMix })
+  .refine(g => g.from <= g.to, { path: ['to'] })
+export type FloorGroup = z.infer<typeof floorGroup>
 export const buildingInput = z.strictObject({
   /** Share of the largest footprint the limits allow, in percent. Ignored when `outline` is set */
   cover: z.number().min(10).max(100),
@@ -80,6 +86,8 @@ export const buildingInput = z.strictObject({
   windowHeight: z.number().min(0.5).max(6),
   bay: z.number().min(1).max(12), // distance between window centres
   style: z.enum(STYLES).optional(),
+  mix: unitMix, // replaces `units` on typical floors
+  groups: z.array(floorGroup).max(10).optional(), // where two overlap, the later one counts
 })
 export type BuildingInput = z.infer<typeof buildingInput>
 

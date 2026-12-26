@@ -11,8 +11,9 @@ export const MAX_PROJECTION = 1.5, MAX_PARAPET = 1.6
 export function facade(m: Model, b: BuildingInput): Part[] {
   const style = b.style ?? 'wesal', parts: Part[] = []
   if (style === 'plain' || !m.valid) return parts
-  const base = b.groundHeight, top = m.areas.height, upper = m.floors.filter(f => f.level > 0), entrance = m.openings.find(o => o.kind === 'door')
-  m.sides.forEach((L, side) => {
+  const entrance = m.openings.find(o => o.kind === 'door')
+  m.walls.forEach(({ length: L, block }, side) => {
+    const k = m.blocks[block], base = block ? k.bottom : b.groundHeight, top = k.top, upper = m.floors.filter(f => f.level > 0 && f.level >= k.from && f.level <= k.to)
     const put = (material: Material, along: number, width: number, bottom: number, height: number, out: number, depth: number, round?: true) => { const from = Math.max(0, along), to = Math.min(L, along + width); if (to - from > 0.02 && height > 0.02) parts.push({ material, side, along: from, width: to - from, bottom, height, out, depth, ...(round && { round }) }) }
     /** Glass with thin bars; a fixed pattern of rooms has its lights on */
     const glass = (u: number, w: number, z: number, h: number, out = 0.02, lit?: boolean) => {
@@ -30,11 +31,11 @@ export function facade(m: Model, b: BuildingInput): Part[] {
     }
     const balconies = (u: number, w: number, depth: number) => { for (const f of upper) { glass(u, w, f.bottom + 0.1, f.height - 0.45); balcony(u, w, f.bottom, depth, f.level) } }
     const brickWindows = (u: number, w: number, extra: number, out = 0.35) => { put('brick', u, w, base, top + extra - base, 0, out); const g = Math.min(w * 0.68, 2.4), a = u + (w - g) / 2; for (const f of upper) { put('dark', a - 0.14, g + 0.28, f.bottom + 0.45, f.height - 0.85, 0, out + 0.16); glass(a, g, f.bottom + 0.59, f.height - 1.13, out + 0.17) } }
-    const sign = (u: number, w: number, z: number, out: number) => { const s = Math.min(w * 0.75, 3.8); if (s > 1.4) put('sign', u + (w - s) / 2, s, z, s * 51 / 160, out, 0.05) }
+    const sign = (u: number, w: number, z: number, out: number) => { const s = Math.min(w * 0.75, 3.8); if (s > 1.4 && !block) put('sign', u + (w - s) / 2, s, z, s * 51 / 160, out, 0.05) }
 
     // Ground floor: shops and lobbies are full glass with the lights on, homes get a stone base with windows
     const isDoor = entrance?.side === side
-    if (L >= 2.5) {
+    if (L >= 2.5 && !block) {
       const n = Math.max(1, Math.round(L / 4.4)), p = L / n, open = b.groundUse !== 'units'
       for (let i = 0; i < n; i++) {
         put(open ? 'dark' : 'concrete', i * p - (i ? 0.3 : 0), i ? 0.6 : 0.3, 0, base, 0, 0.45)
