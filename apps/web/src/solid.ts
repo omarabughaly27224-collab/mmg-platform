@@ -1,9 +1,10 @@
 // Turns the building model into 3D shapes. Heights and outlines are read from the model, never set here.
-import { type Model, type Part, type Point, signedArea, type Space } from '@mmg/engine'
+import { type Model, type Part, type UnitPlan, type Point, signedArea, type Space } from '@mmg/engine'
+import type { RoomKind } from '@mmg/schema'
 import { BoxGeometry, type BufferGeometry, ExtrudeGeometry, IcosahedronGeometry, Path, PlaneGeometry, Shape, Vector2 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-export type Solid = { kind: 'wall' | 'slab' | 'basement' | 'glass' | 'door' | Space['kind']; level: number; geometry: ExtrudeGeometry | BoxGeometry }
+export type Solid = { kind: 'wall' | 'slab' | 'basement' | 'glass' | 'door' | 'partition' | RoomKind | Space['kind']; level: number; geometry: ExtrudeGeometry | BoxGeometry }
 const SLAB = 0.3
 /** Plot x stays x, plot y goes away from the viewer, height goes up */
 export function prism(rings: Point[][], bottom: number, height: number) {
@@ -14,13 +15,19 @@ export function prism(rings: Point[][], bottom: number, height: number) {
   return g
 }
 /** `open` shows one floor from above, cut at 1.2 m, with everything over it removed. null shows the whole building. */
-export function solids(m: Model, open: number | null): Solid[] {
+export function solids(m: Model, open: number | null, plans?: Map<number, UnitPlan>): Solid[] {
   const out: Solid[] = []
   for (const f of m.floors) {
     if (open !== null && f.level > open) continue
     if (f.level === open) {
       out.push({ kind: 'slab', level: f.level, geometry: prism(f.outline, f.bottom, 0.1) })
-      for (const s of f.spaces) if (s.shape.length) out.push({ kind: s.kind, level: f.level, geometry: prism(s.shape, f.bottom + 0.1, s.kind === 'corridor' || s.kind === 'parking' ? 0.05 : 1.1) })
+      for (const s of f.spaces) if (s.kind === 'unit' && plans?.has(s.number)) {
+        // With rooms known, a unit is shown as coloured floors and low walls
+        for (const r of plans.get(s.number)!.rooms) {
+          out.push({ kind: r.kind, level: f.level, geometry: prism(r.shape, f.bottom + 0.1, 0.04) })
+          for (const q of r.shape) q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 0.05) out.push({ kind: 'partition', level: f.level, geometry: new BoxGeometry(l + 0.12, 1.1, 0.12).rotateY(Math.atan2(b[1] - a[1], b[0] - a[0])).translate((a[0] + b[0]) / 2, f.bottom + 0.65, -(a[1] + b[1]) / 2) }) })
+        }
+      } else if (s.shape.length) out.push({ kind: s.kind, level: f.level, geometry: prism(s.shape, f.bottom + 0.1, s.kind === 'corridor' || s.kind === 'parking' ? 0.05 : 1.1) })
     } else if (f.level < 0) out.push({ kind: 'basement', level: f.level, geometry: prism(f.outline, f.bottom, f.height) })
     else out.push({ kind: 'wall', level: f.level, geometry: prism(f.outline, f.bottom, f.height - SLAB) }, { kind: 'slab', level: f.level, geometry: prism(f.outline, f.bottom + f.height - SLAB, SLAB) })
   }

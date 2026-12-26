@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
-import { and, asc, count, desc, eq, lt, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { analyseSite } from '@mmg/engine'
@@ -213,7 +213,7 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
     }))
 
   // ---- projects
-  app.get('/api/v1/projects', { config: { access: 'projects:view' } }, async () => db.select().from(t.project).orderBy(asc(t.project.name)))
+  app.get<{ Querystring: z.infer<typeof S.listQuery> }>('/api/v1/projects', { config: { access: 'projects:view' }, schema: { querystring: S.listQuery } }, async req => db.select().from(t.project).where(req.query.deleted ? isNotNull(t.project.deletedAt) : isNull(t.project.deletedAt)).orderBy(asc(t.project.name)))
   app.post<{ Body: z.infer<typeof S.projectInput> }>('/api/v1/projects', { config: { access: 'projects:edit' }, schema: { body: S.projectInput } }, async (req, reply) => {
     const p = await db.transaction(async tx => {
       const [after] = await tx.insert(t.project).values(req.body).returning()
@@ -225,7 +225,7 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
   app.patch<{ Params: { id: string }; Body: z.infer<typeof S.projectUpdate> }>('/api/v1/projects/:id', { config: { access: 'projects:edit' }, schema: { params: z.object({ id: z.uuid() }), body: S.projectUpdate } }, async req =>
     db.transaction(async tx => {
       const { version, ...fields } = req.body
-      const [before] = await tx.select().from(t.project).where(eq(t.project.id, req.params.id)).for('update')
+      const [before] = await tx.select().from(t.project).where(and(eq(t.project.id, req.params.id), isNull(t.project.deletedAt))).for('update')
       if (!before) throw new Fail(404, 'not_found')
       if (before.version !== version) throw new Fail(409, 'changed_by_other')
       const [after] = await tx.update(t.project).set({ ...fields, version: version + 1, updatedAt: new Date() }).where(eq(t.project.id, before.id)).returning()
@@ -233,11 +233,21 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
       return after
     }))
 
+  app.post<{ Params: { id: string }; Body: z.infer<typeof S.removeInput> }>('/api/v1/projects/:id/removed', { config: { access: 'projects:edit' }, schema: { params: z.object({ id: z.uuid() }), body: S.removeInput } }, async req =>
+    db.transaction(async tx => {
+      const [p] = await tx.select().from(t.project).where(eq(t.project.id, req.params.id)).for('update')
+      if (!p || !!p.deletedAt === req.body.removed) throw new Fail(404, 'not_found')
+      if (req.body.removed && (await tx.select().from(t.proposal).where(and(eq(t.proposal.projectId, p.id), eq(t.proposal.status, 'submitted'), isNull(t.proposal.deletedAt)))).length) throw new Fail(409, 'under_review')
+      await tx.update(t.project).set({ deletedAt: req.body.removed ? new Date() : null }).where(eq(t.project.id, p.id))
+      await log(tx, req.me!, req.body.removed ? 'remove' : 'bring_back', 'project', p.id, { after: { name: p.name, code: p.code } })
+      return { ok: true }
+    }))
+
   // ---- plot of a project
   const uuidParam = z.object({ id: z.uuid() })
   const siteReply = (name: string, s: typeof t.site.$inferSelect) => ({ name, input: s.input, version: s.version, updatedAt: s.updatedAt, result: analyseSite(s.input) })
   app.get<{ Params: { id: string } }>('/api/v1/projects/:id/site', { config: { access: 'designs:view' }, schema: { params: uuidParam } }, async req => {
-    const [row] = await db.select({ name: t.project.name, site: t.site }).from(t.project).leftJoin(t.site, eq(t.site.projectId, t.project.id)).where(eq(t.project.id, req.params.id))
+    const [row] = await db.select({ name: t.project.name, site: t.site }).from(t.project).leftJoin(t.site, eq(t.site.projectId, t.project.id)).where(and(eq(t.project.id, req.params.id), isNull(t.project.deletedAt)))
     if (!row) throw new Fail(404, 'not_found')
     return row.site ? siteReply(row.name, row.site) : { name: row.name, input: null, version: 0 }
   })
@@ -246,7 +256,7 @@ export function buildApp(db: Db, opt: { secret: string; baseURL: string; logger?
     if (!analyseSite(input).valid) throw new Fail(400, 'site_invalid')
     return db.transaction(async tx => {
       // Locking the project also covers two people saving the first plot at once
-      const [p] = await tx.select({ id: t.project.id, name: t.project.name }).from(t.project).where(eq(t.project.id, req.params.id)).for('update')
+      const [p] = await tx.select({ id: t.project.id, name: t.project.name }).from(t.project).where(and(eq(t.project.id, req.params.id), isNull(t.project.deletedAt))).for('update')
       if (!p) throw new Fail(404, 'not_found')
       const [before] = await tx.select().from(t.site).where(eq(t.site.projectId, p.id))
       if ((before?.version ?? 0) !== version) throw new Fail(409, 'changed_by_other')

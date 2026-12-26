@@ -1,13 +1,15 @@
 // Files for other programs. DXF R12 text and IFC4, both written from the building model; plots are read from DXF.
+import type { BuildingInput, SiteInput } from '@mmg/schema'
 import type { Model } from './building.ts'
+import { floorPlans } from './rooms.ts'
 import { boundaryIssues, type Point, signedArea } from './site.ts'
 
 const n = (x: number) => { const s = (Math.round(x * 1e6) / 1e6).toString(); return s.includes('.') || s.includes('e') ? s : s + '.0' }
 const name = (l: number) => l < 0 ? `BASEMENT ${-l}` : l === 0 ? 'GROUND' : `FLOOR ${l}`
-const LAYERS = { PLOT: 3, OUTLINE: 7, UNIT: 2, SHOP: 5, CORE: 8, CORRIDOR: 9, SERVICES: 8, PARKING: 4, TEXT: 7 }
+const LAYERS = { PLOT: 3, OUTLINE: 7, UNIT: 2, SHOP: 5, CORE: 8, CORRIDOR: 9, SERVICES: 8, PARKING: 4, ROOM: 6, TEXT: 7 }
 
 /** Every floor plan side by side, in metres. Layers start with MMG-. */
-export function toDxf(m: Model, plot: Point[]): string {
+export function toDxf(m: Model, plot: Point[], b?: BuildingInput, usage: SiteInput['usage'] = 'residential'): string {
   const out: (string | number)[] = [0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(LAYERS).length]
   for (const [l, color] of Object.entries(LAYERS)) out.push(0, 'LAYER', 2, 'MMG-' + l, 70, 0, 62, color, 6, 'CONTINUOUS')
   out.push(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES')
@@ -18,6 +20,7 @@ export function toDxf(m: Model, plot: Point[]): string {
     const dx = i * step
     ring('PLOT', plot, dx); f.outline.forEach(q => ring('OUTLINE', q, dx)); text(name(f.level), left + dx, base - 3, 1)
     for (const s of f.spaces) { s.shape.forEach(q => ring(s.kind.toUpperCase(), q, dx)); if (s.shape[0] && s.kind !== 'corridor') { const q = s.shape[0], x = q.reduce((t, p) => t + p[0], 0) / q.length, y = q.reduce((t, p) => t + p[1], 0) / q.length; text(`${s.kind.toUpperCase()}${s.number ? ' ' + s.number : ''} ${s.area.toFixed(1)} m2`, x + dx - 2, y, 0.4) } }
+    if (b) for (const p of floorPlans(f, b, usage).values()) for (const r of p.rooms) { r.shape.forEach(q => ring('ROOM', q, dx)); const q = r.shape[0]; text(r.kind.toUpperCase(), q.reduce((t, p) => t + p[0], 0) / q.length + dx - 0.7, q.reduce((t, p) => t + p[1], 0) / q.length - 0.7, 0.25) }
   })
   out.push(0, 'ENDSEC', 0, 'EOF')
   return out.join('\r\n') + '\r\n'

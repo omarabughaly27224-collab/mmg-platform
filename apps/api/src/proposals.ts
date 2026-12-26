@@ -1,7 +1,7 @@
 import { buildModel, feasibility, generate, type Model, type Point, toDxf, toIfc } from '@mmg/engine'
 import * as S from '@mmg/schema'
 import type { BuildingInput, SiteInput } from '@mmg/schema'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import type { App, Kit } from './app.ts'
 import * as t from './schema.ts'
@@ -16,9 +16,9 @@ export function proposalRoutes(app: App, { db, Fail, log }: Kit) {
   const financeOf = async (tx: Tx | typeof db, p: Row) => p.financeVersion ? (await tx.select().from(t.financeVersion).where(and(eq(t.financeVersion.proposalId, p.id), eq(t.financeVersion.version, p.financeVersion))))[0].input : S.emptyFinance()
   const plotOf = async (tx: Tx | typeof db, projectId: string) => (await tx.select().from(t.site).where(eq(t.site.projectId, projectId)))[0]?.input
   /** Locks the proposal, so two people cannot save, submit or decide at the same moment */
-  async function lock(tx: Tx, id: string, version?: number) {
+  async function lock(tx: Tx, id: string, version?: number, removed = false) {
     const [p] = await tx.select().from(t.proposal).where(eq(t.proposal.id, id)).for('update')
-    if (!p) throw new Fail(404, 'not_found')
+    if (!p || !!p.deletedAt !== removed) throw new Fail(404, 'not_found')
     if (version !== undefined && p.version !== version) throw new Fail(409, 'changed_by_other')
     return p
   }
@@ -37,8 +37,8 @@ export function proposalRoutes(app: App, { db, Fail, log }: Kit) {
   }
   const sees = (req: { me: { permissions: S.Permission[] } | null }) => req.me!.permissions.includes('finance:view')
 
-  app.get<{ Params: { id: string } }>('/api/v1/projects/:id/proposals', { config: { access: 'designs:view' }, schema: { params: byId } }, async req => {
-    const rows = await db.select().from(t.proposal).where(eq(t.proposal.projectId, req.params.id)).orderBy(desc(t.proposal.updatedAt))
+  app.get<{ Params: { id: string }; Querystring: z.infer<typeof S.listQuery> }>('/api/v1/projects/:id/proposals', { config: { access: 'designs:view' }, schema: { params: byId, querystring: S.listQuery } }, async req => {
+    const rows = await db.select().from(t.proposal).where(and(eq(t.proposal.projectId, req.params.id), req.query.deleted ? isNotNull(t.proposal.deletedAt) : isNull(t.proposal.deletedAt))).orderBy(desc(t.proposal.updatedAt))
     return Promise.all(rows.map(p => full(db, p, sees(req))))
   })
   app.post<{ Params: { id: string }; Body: z.infer<typeof S.proposalCreate> }>('/api/v1/projects/:id/proposals', { config: { access: 'designs:edit' }, schema: { params: byId, body: S.proposalCreate } }, async (req, reply) => {
@@ -70,16 +70,24 @@ export function proposalRoutes(app: App, { db, Fail, log }: Kit) {
     return p
   }
   app.get<{ Params: { id: string } }>('/api/v1/proposals/:id', { config: { access: 'designs:view' }, schema: { params: byId } }, async req => {
-    const [p] = await db.select().from(t.proposal).where(eq(t.proposal.id, req.params.id))
+    const [p] = await db.select().from(t.proposal).where(and(eq(t.proposal.id, req.params.id), isNull(t.proposal.deletedAt)))
     if (!p) throw new Fail(404, 'not_found')
     return { ...await full(db, p, sees(req)), reviews: await db.select().from(t.review).where(eq(t.review.proposalId, p.id)).orderBy(desc(t.review.id)) }
   })
+  /** Hides a design, or brings it back. One under review has to be decided first. */
+  app.post<{ Params: { id: string }; Body: z.infer<typeof S.removeInput> }>('/api/v1/proposals/:id/removed', { config: { access: 'designs:edit' }, schema: { params: byId, body: S.removeInput } }, async req => db.transaction(async tx => {
+    const p = await lock(tx, req.params.id, undefined, !req.body.removed)
+    editable(p)
+    await tx.update(t.proposal).set({ deletedAt: req.body.removed ? new Date() : null }).where(eq(t.proposal.id, p.id))
+    await log(tx, req.me!, req.body.removed ? 'remove' : 'bring_back', 'proposal', p.id, { after: { name: p.name, status: p.status } })
+    return { ok: true }
+  }))
   app.get<{ Params: { id: string }; Querystring: z.infer<typeof S.exportQuery> }>('/api/v1/proposals/:id/export', { config: { access: 'designs:view' }, schema: { params: byId, querystring: S.exportQuery } }, async (req, reply) => {
-    const [p] = await db.select().from(t.proposal).where(eq(t.proposal.id, req.params.id))
+    const [p] = await db.select().from(t.proposal).where(and(eq(t.proposal.id, req.params.id), isNull(t.proposal.deletedAt)))
     if (!p) throw new Fail(404, 'not_found')
     const d = await full(db, p, false), m = buildModel(d.site, d.building), { format } = req.query
     await log(db, req.me!, 'export', 'proposal', p.id, { after: { name: p.name, version: p.version, format } })
-    return reply.type('text/plain; charset=utf-8').send(format === 'dxf' ? toDxf(m, d.site.points as Point[]) : toIfc(m, d.project, p.name))
+    return reply.type('text/plain; charset=utf-8').send(format === 'dxf' ? toDxf(m, d.site.points as Point[], d.building, d.site.usage) : toIfc(m, d.project, p.name))
   })
   async function newVersion(tx: Tx, me: { id: string; email: string }, p: Row, d: { name: string; site: SiteInput; building: BuildingInput; restoredFrom?: number }) {
     editable(p); check(d.site, d.building)

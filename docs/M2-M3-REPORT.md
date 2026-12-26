@@ -48,8 +48,7 @@ Found by looking at the result and fixed: on an L-shaped plot, one proposal had 
 
 ## Known limits
 
-- One corridor and one core per floor. Large or complex buildings need more.
-- Units are zones with an area. There are no rooms, walls or doors inside them.
+- Cores, corridors, units and rooms can be edited by hand since 26 December. See `PLAN-EDITING-REPORT.md`.
 - Unit sizes can differ, and up to ten groups of floors can differ in size and division (added 26 December). All floors share one core position and one corridor line.
 - Floors above the ground can only be smaller than the footprint, not shaped freely.
 - GFA, BUA and NSA follow the definitions in the plan, which MMG has not confirmed.

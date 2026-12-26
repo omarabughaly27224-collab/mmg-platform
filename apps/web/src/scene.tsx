@@ -1,4 +1,4 @@
-import { facade, type Model } from '@mmg/engine'
+import { facade, floorPlans, type Model } from '@mmg/engine'
 import type { BuildingInput, SiteInput } from '@mmg/schema'
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { SPACE_COLOR } from './colors.ts'
+import { ROOM_COLOR, SPACE_COLOR } from './colors.ts'
 import { makeMaterials, sky } from './materials.ts'
 import { leaves, partShape, prism, solids } from './solid.ts'
 import { t } from './text.ts'
@@ -43,12 +43,12 @@ export default function Scene({ model, building, site, open, face }: { model: Mo
     const bins = new Map<THREE.Material, THREE.BufferGeometry[]>(), own = new Map<string, THREE.Material>()
     const add = (g: THREE.BufferGeometry, m: THREE.Material) => { const flat = g.index ? g.toNonIndexed() : g; if (flat !== g) g.dispose(); bins.has(m) ? bins.get(m)!.push(flat) : bins.set(m, [flat]) }
     const color = (c: string, o: THREE.MeshStandardMaterialParameters = {}) => { const key = c + JSON.stringify(o); if (!own.has(key)) { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, ...o }); m.userData.own = true; own.set(key, m) } return own.get(key)! }
-    const styled = (building.style ?? 'wesal') !== 'plain', parts = solids(model, open), cut = open === null ? Infinity : model.floors.find(f => f.level === open)?.bottom ?? Infinity
+    const styled = (building.style ?? 'wesal') !== 'plain', shown = model.floors.find(f => f.level === open), parts = solids(model, open, shown && floorPlans(shown, building, site.usage)), cut = open === null ? Infinity : model.floors.find(f => f.level === open)?.bottom ?? Infinity
     const skin = styled ? facade(model, building).filter(p => p.bottom < cut).map(p => p.bottom + p.height > cut ? { ...p, height: cut - p.bottom } : p).filter(p => p.material !== 'sign' || cut === Infinity) : []
     for (const p of parts) {
       if (p.kind === 'glass' || p.kind === 'door') { if (!styled) add(p.geometry, p.kind === 'door' ? k.mats.wood : k.mats.glass); else p.geometry.dispose(); continue }
-      if (p.level === open) k.group.add(new THREE.LineSegments(new THREE.EdgesGeometry(p.geometry, 30), new THREE.LineBasicMaterial({ color: '#1c1c1c' })))
-      add(p.geometry, p.kind === 'wall' || p.kind === 'slab' ? styled ? color('#57514b') : p.kind === 'wall' ? color('#efe6d2') : color('#c9a13e') : p.kind === 'basement' ? color('#9a9a9a', { transparent: true, opacity: 0.35 }) : color(SPACE_COLOR[p.kind]))
+      if (p.level === open && p.kind !== 'partition' && !(p.kind in ROOM_COLOR)) k.group.add(new THREE.LineSegments(new THREE.EdgesGeometry(p.geometry, 30), new THREE.LineBasicMaterial({ color: '#1c1c1c' })))
+      add(p.geometry, p.kind === 'wall' || p.kind === 'slab' ? styled ? color('#57514b') : p.kind === 'wall' ? color('#efe6d2') : color('#c9a13e') : p.kind === 'basement' ? color('#9a9a9a', { transparent: true, opacity: 0.35 }) : color(p.kind === 'partition' ? '#efe9dc' : { ...ROOM_COLOR, ...SPACE_COLOR }[p.kind]))
     }
     for (const p of skin) add(partShape(model, p), k.mats[p.material])
 

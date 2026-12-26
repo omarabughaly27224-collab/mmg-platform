@@ -38,8 +38,8 @@ export function noticeRoutes(app: App, { db }: Kit) {
 
   /** One row per project. The approved design speaks for a project; without one, the latest design does, marked as an estimate. */
   app.get('/api/v1/dashboard', { config: { access: 'projects:view' } }, async req => {
-    const can = (p: S.Permission) => req.me!.permissions.includes(p), projects = await db.select().from(t.project), seeDesigns = can('designs:view')
-    const [sites, designs] = seeDesigns ? [await db.select().from(t.site), await db.select().from(t.proposal).orderBy(desc(t.proposal.updatedAt))] : [[], []]
+    const can = (p: S.Permission) => req.me!.permissions.includes(p), projects = await db.select().from(t.project).where(isNull(t.project.deletedAt)), seeDesigns = can('designs:view')
+    const [sites, designs] = seeDesigns ? [await db.select().from(t.site), await db.select().from(t.proposal).where(isNull(t.proposal.deletedAt)).orderBy(desc(t.proposal.updatedAt))] : [[], []]
     const chosen = projects.map(p => { const all = designs.filter(d => d.projectId === p.id); return all.find(d => d.status === 'approved') ?? all[0] })
     const full = new Map((await Promise.all(chosen.filter(d => !!d).map(d => app.designRow(d, can('finance:view'))))).map(d => [d.id, d]))
     return projects.map((p, i) => ({ ...p, site: sites.find(s => s.projectId === p.id)?.input ?? null, statuses: designs.filter(d => d.projectId === p.id).map(d => d.status), design: chosen[i] ? full.get(chosen[i].id) : null }))

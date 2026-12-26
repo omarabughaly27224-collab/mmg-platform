@@ -1,4 +1,5 @@
-import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 import type { BuildingInput, FinanceInput, NoticeKind, Origin, ProposalStatus, SiteInput } from '@mmg/schema'
 
 const now = (n: string) => timestamp(n, { withTimezone: true }).notNull().defaultNow()
@@ -57,7 +58,7 @@ export const verification = pgTable('verifications', {
 
 export const project = pgTable('projects', {
   id: uuid('id').primaryKey().defaultRandom(),
-  code: text('code').notNull().unique(),
+  code: text('code').notNull(),
   name: text('name').notNull(),
   location: text('location').notNull(),
   type: text('type').notNull(),
@@ -66,7 +67,8 @@ export const project = pgTable('projects', {
   version: integer('version').notNull().default(1),
   createdAt: now('created_at'),
   updatedAt: now('updated_at'),
-})
+  deletedAt: timestamp('deleted_at', { withTimezone: true }), // removed things are hidden, not erased, so they can come back
+}, t => [uniqueIndex('projects_code_in_use').on(t.code).where(sql`${t.deletedAt} is null`)])
 
 /** One plot per project. Results are always recalculated from `input`, never stored. */
 export const site = pgTable('sites', {
@@ -87,6 +89,7 @@ export const proposal = pgTable('proposals', {
   financeVersion: integer('finance_version').notNull().default(0),
   submittedBy: text('submitted_by'),
   updatedAt: now('updated_at'),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 }, t => [index('proposals_project').on(t.projectId)])
 const author = { by: text('by').notNull(), byEmail: text('by_email').notNull(), at: now('at') }
 /** Complete snapshots that never change. The plot is copied, so an old design keeps the plot it was made for. */

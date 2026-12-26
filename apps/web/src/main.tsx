@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { type AuditEntry, FEATURES, PERMISSIONS, type Permission, type Project, type Role, STAGES, STATUSES, TYPES, type User } from '@mmg/schema'
 import './style.css'
 import { type Key, lang, setLang, t } from './text.ts'
-import { api, asset, Cancel, Dialog, errorText, Field, Form, Head, Loaded, LOCAL, Options, useLoad } from './ui.tsx'
+import { api, asset, Bin, Cancel, Dialog, errorText, Field, Form, Head, Loaded, LOCAL, Options, remove, useLoad } from './ui.tsx'
 import { Dashboard } from './dashboard.tsx'
 import { Notices } from './notices.tsx'
 import { DesignPage, Designs } from './design.tsx'
@@ -15,17 +15,19 @@ const newPassword = { name: 'password', type: 'password', minLength: 10, maxLeng
 
 function Projects({ me }: { me: Me }) {
   const s = useLoad<Project[]>('/projects'), [open, setOpen] = useState<Project | 'new'>(), [q, setQ] = useState('')
-  const can = me.permissions.includes('projects:edit'), plots = me.permissions.includes('designs:view'), p = open === 'new' ? undefined : open, close = () => setOpen(undefined)
+  const can = me.permissions.includes('projects:edit'), plots = me.permissions.includes('designs:view'), p = open === 'new' ? undefined : open, close = () => setOpen(undefined), [bin, setBin] = useState(0), [problem, setProblem] = useState<unknown>()
   return <>
     <Head title="projects">{can && <button className="btn main" onClick={() => setOpen('new')}>{t('newProject')}</button>}</Head>
+    {problem !== undefined && <p className="err" role="alert">{errorText(problem)}</p>}
     <Loaded s={s}>{all => {
       const list = all.filter(x => `${x.name} ${x.code} ${x.location}`.toLowerCase().includes(q.trim().toLowerCase()))
       return !all.length ? <div className="empty"><p>{t(can ? 'noProjectsAdd' : 'noProjects')}</p></div> : <>
         <input className="search" type="search" aria-label={t('search')} placeholder={t('search')} value={q} onChange={e => setQ(e.target.value)} />
         {list.length ? <div className="scroll"><table><thead><tr>{(['code', 'name', 'location', 'type', 'stage', 'status'] as const).map(k => <th key={k}>{t(k)}</th>)}{(can || plots) && <th />}</tr></thead>
-          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{(can || plots) && <td><div className="acts">{plots && <a className="btn" href={'#site/' + x.id} aria-label={`${t('plot')} ${x.name}`}>{t('plot')}</a>}{plots && <a className="btn" href={'#designs/' + x.id} aria-label={`${t('designs')} ${x.name}`}>{t('designs')}</a>}{can && <button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button>}</div></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
+          <tbody>{list.map(x => <tr key={x.id}><td className="num">{x.code}</td><td><b>{x.name}</b></td><td>{x.location || '-'}</td><td>{t('t.' + x.type)}</td><td>{t('s.' + x.stage)}</td><td><span className={'tag ' + x.status}>{t('st.' + x.status)}</span></td>{(can || plots) && <td><div className="acts">{plots && <a className="btn" href={'#site/' + x.id} aria-label={`${t('plot')} ${x.name}`}>{t('plot')}</a>}{plots && <a className="btn" href={'#designs/' + x.id} aria-label={`${t('designs')} ${x.name}`}>{t('designs')}</a>}{can && <button className="btn" aria-label={`${t('edit')} ${x.name}`} onClick={() => setOpen(x)}>{t('edit')}</button>}{can && <button className="btn bad" aria-label={`${t('delete')} ${x.name}`} onClick={() => remove('/projects', x.id, x.name).then(gone => { if (gone) { setBin(n => n + 1); s.load() } }, setProblem)}>{t('delete')}</button>}</div></td>}</tr>)}</tbody></table></div> : <p>{t('noMatch')}</p>}
       </>
     }}</Loaded>
+    {can && <Bin key={bin} list="/projects" item="/projects" onBack={s.load} />}
     {open && <Dialog title={p ? 'edit' : 'newProject'} onClose={close}><Form submit="save" extra={<Cancel onClick={close} />} onSend={async d => { await (p ? api('PATCH', '/projects/' + p.id, { ...d, version: p.version }) : api('POST', '/projects', d)); close(); s.load() }}>
       <Field label="name"><input name="name" required minLength={2} maxLength={120} defaultValue={p?.name} /></Field>
       <Field label="code" hint="codeHint"><input name="code" required pattern="[A-Za-z0-9]{2,8}" dir="ltr" defaultValue={p?.code} /></Field>

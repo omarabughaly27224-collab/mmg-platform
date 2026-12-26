@@ -3,34 +3,40 @@
 import { analyseSite, buildModel, feasibility, generate } from '@mmg/engine'
 import { type BuildingInput, emptyFinance, financeSave, type FinanceInput, generateInput, type Origin, type Project, projectInput, projectUpdate, proposalCreate, proposalSave, restoreInput, type SiteInput, siteSave } from '@mmg/schema'
 
-type Store = { projects: Project[]; sites: Record<string, { input: SiteInput; version: number; updatedAt: string }>; designs?: Local[] }
-type Local = { id: string; projectId: string; name: string; origin: Origin; strategy: string | null; updatedAt: string; versions: { version: number; at: string; site: SiteInput; building: BuildingInput; restoredFrom: number | null }[]; finance: { input: FinanceInput; version: number } }
+type Store = { projects: (Project & { deleted?: true })[]; sites: Record<string, { input: SiteInput; version: number; updatedAt: string }>; designs?: Local[] }
+type Local = { deleted?: true; id: string; projectId: string; name: string; origin: Origin; strategy: string | null; updatedAt: string; versions: { version: number; at: string; site: SiteInput; building: BuildingInput; restoredFrom: number | null }[]; finance: { input: FinanceInput; version: number } }
 const KEY = 'mmg-platform-v1'
 const read = (): Store => { try { return JSON.parse(localStorage.getItem(KEY)!) ?? { projects: [], sites: {} } } catch { return { projects: [], sites: {} } } }
 const write = (s: Store) => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { throw new Error('storage') } }
 const fail = (code: string): never => { throw new Error(code) }
 
 export async function localApi(method: string, url: string, body?: unknown): Promise<unknown> {
-  const s = read(), at = new Date().toISOString(), [, kind, id, part] = url.split('?')[0].split('/')
+  const s = read(), at = new Date().toISOString(), [, kind, id, part] = url.split('?')[0].split('/'), bin = url.endsWith('?deleted=1')
   if (url === '/me') return { id: 'local', name: '', email: '', role: '', permissions: ['projects:view', 'projects:edit', 'designs:view', 'designs:edit', 'finance:view', 'finance:edit'] }
-  if (kind === 'dashboard') return s.projects.map(p => { const d = (s.designs ?? []).find(x => x.projectId === p.id), all = (s.designs ?? []).filter(x => x.projectId === p.id); return { ...p, site: s.sites[p.id]?.input ?? null, statuses: all.map(() => 'draft'), design: d ? designs(s, 'GET', 'proposals', d.id, undefined, undefined, at) : null } })
-  if (kind === 'proposals' || part === 'proposals' || part === 'generate') return designs(s, method, kind, id, part, body, at)
+  if (part === 'removed') {
+    const gone = (body as { removed: boolean }).removed || undefined, p = s.projects.find(x => x.id === id)
+    if (kind === 'projects' && !gone && s.projects.some(x => x.id !== id && !x.deleted && x.code === p?.code)) return fail('duplicate')
+    if (kind === 'projects') write({ ...s, projects: s.projects.map(x => x.id === id ? { ...x, deleted: gone } : x) }); else write({ ...s, designs: (s.designs ?? []).map(x => x.id === id ? { ...x, deleted: gone } : x) })
+    return { ok: true }
+  }
+  if (kind === 'dashboard') return s.projects.filter(p => !p.deleted).map(p => { const all = (s.designs ?? []).filter(x => x.projectId === p.id && !x.deleted), d = all[0]; return { ...p, site: s.sites[p.id]?.input ?? null, statuses: all.map(() => 'draft'), design: d ? designs(s, 'GET', 'proposals', d.id, undefined, undefined, at) : null } })
+  if (kind === 'proposals' || part === 'proposals' || part === 'generate') return designs(s, method, kind, id, part, body, at, bin)
   if (kind !== 'projects') return fail('other')
   if (!id) {
-    if (method === 'GET') return s.projects
+    if (method === 'GET') return s.projects.filter(p => !!p.deleted === bin)
     const r = projectInput.safeParse(body)
     if (!r.success) return fail('invalid')
-    if (s.projects.some(p => p.code === r.data.code)) return fail('duplicate')
+    if (s.projects.some(p => !p.deleted && p.code === r.data.code)) return fail('duplicate')
     const p: Project = { ...r.data, id: crypto.randomUUID(), version: 1, updatedAt: at }
     write({ ...s, projects: [...s.projects, p] })
     return p
   }
-  const p = s.projects.find(x => x.id === id) ?? fail('not_found')
+  const p = s.projects.find(x => x.id === id && !x.deleted) ?? fail('not_found')
   if (!part) {
     const r = projectUpdate.safeParse(body)
     if (!r.success) return fail('invalid')
     if (r.data.version !== p.version) return fail('changed_by_other')
-    if (s.projects.some(x => x.code === r.data.code && x.id !== id)) return fail('duplicate')
+    if (s.projects.some(x => !x.deleted && x.code === r.data.code && x.id !== id)) return fail('duplicate')
     const next: Project = { ...p, ...r.data, version: p.version + 1, updatedAt: at }
     write({ ...s, projects: s.projects.map(x => x.id === id ? next : x) })
     return next
@@ -46,7 +52,7 @@ export async function localApi(method: string, url: string, body?: unknown): Pro
   return { name: p.name, ...next }
 }
 
-function designs(s: Store, method: string, kind: string, id: string, part: string | undefined, body: unknown, at: string) {
+function designs(s: Store, method: string, kind: string, id: string, part: string | undefined, body: unknown, at: string, bin = false) {
   const all = s.designs ?? [], save = (d: Local) => { write({ ...s, designs: [d, ...all.filter(x => x.id !== d.id)] }); return full(d) }
   const full = (d: Local) => {
     const v = d.versions[0], m = buildModel(v.site, v.building), sum = (k: string) => m.floors.flatMap(f => f.spaces).filter(x => x.kind === k).reduce((n, x) => n + x.area, 0)
@@ -54,7 +60,7 @@ function designs(s: Store, method: string, kind: string, id: string, part: strin
   }
   const make = (name: string, building: BuildingInput, site: SiteInput, origin: Origin, strategy: string | null): Local => ({ id: crypto.randomUUID(), projectId: id, name, origin, strategy, updatedAt: at, versions: [{ version: 1, at, site, building, restoredFrom: null }], finance: { input: emptyFinance(), version: 0 } })
   if (kind === 'projects') {
-    if (method === 'GET') return all.filter(d => d.projectId === id).map(full)
+    if (method === 'GET') return all.filter(d => d.projectId === id && !!d.deleted === bin).map(full)
     const site = s.sites[id]?.input ?? fail('no_plot')
     if (part === 'generate') {
       const r = generateInput.safeParse(body), made = generate(site)
@@ -67,7 +73,7 @@ function designs(s: Store, method: string, kind: string, id: string, part: strin
     if (!r.success) return fail('invalid')
     return buildModel(site, r.data.building).valid ? save(make(r.data.name, r.data.building, site, 'human', null)) : fail('design_invalid')
   }
-  const d = all.find(x => x.id === id) ?? fail('not_found'), v = d.versions[0]
+  const d = all.find(x => x.id === id && !x.deleted) ?? fail('not_found'), v = d.versions[0]
   if (part === 'versions') return d.versions.map(x => ({ ...x, by: '', areas: buildModel(x.site, x.building).areas }))
   if (method === 'GET') return full(d)
   const next = (name: string, site: SiteInput, building: BuildingInput, restoredFrom: number | null) => buildModel(site, building).valid ? save({ ...d, name, origin: d.origin === 'human' ? 'human' : 'modified', updatedAt: at, versions: [{ version: v.version + 1, at, site, building, restoredFrom }, ...d.versions] }) : fail('design_invalid')

@@ -43,6 +43,13 @@ export function Form({ onSend, submit, children, extra }: { onSend: (d: Record<s
   }
   return <form onSubmit={send}>{error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}{children}<div className="row"><button className="btn main" disabled={busy}>{t(submit)}</button>{extra}</div></form>
 }
+/** Deleted things of one kind, each with a button that brings it back */
+export function Bin({ list, item, onBack }: { list: string; item: string; onBack: () => void }) {
+  const s = useLoad<{ id: string; name: string }[]>(list + '?deleted=1'), [error, setError] = useState<unknown>()
+  return !s.data?.length ? null : <details><summary>{t('deleted')} ({s.data.length})</summary>{error !== undefined && <p className="err" role="alert">{errorText(error)}</p>}<ul className="notices">{s.data.map(x => <li key={x.id} className="acts"><b>{x.name}</b><button className="btn" aria-label={`${t('bringBack')} ${x.name}`} onClick={() => api('POST', `${item}/${x.id}/removed`, { removed: false }).then(() => { setError(undefined); onBack(); return s.load() }, setError)}>{t('bringBack')}</button></li>)}</ul></details>
+}
+/** Asks, then hides the item. It stays in the deleted list. */
+export const remove = async (item: string, id: string, name: string) => { if (!confirm(`${t('deleteAsk')} ${name}`)) return false; await api('POST', `${item}/${id}/removed`, { removed: true }); return true }
 export function Dialog({ title, onClose, children }: { title: Key; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])

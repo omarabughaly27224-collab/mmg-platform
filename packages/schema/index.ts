@@ -60,8 +60,26 @@ export const STYLES = ['wesal', 'azha', 'hub', 'plain'] as const
 export const GROUND_USES = ['units', 'shops', 'services'] as const
 /** Wanted area of each unit on a floor, in m². Real areas follow the space there is. */
 const unitMix = z.array(z.number().min(15).max(5000)).min(1).max(24).optional()
+/** Unit places: for each stretch of corridor, the units along it in order, counted from 0. Ignored when it does not name every unit once. */
+const arrange = z.array(z.array(z.int().min(0).max(23)).max(24)).max(12).optional()
+/** Where a core stands: how far along the corridor (0 to 1) and on which side of it */
+export const corePlace = z.strictObject({ along: z.number().min(0).max(1), up: z.boolean() })
+export type CorePlace = z.infer<typeof corePlace>
+export const ROOMS = ['living', 'master', 'bed', 'kitchen', 'bath', 'entry', 'hall', 'store', 'maid', 'office'] as const
+export type RoomKind = (typeof ROOMS)[number]
+/** A unit is one room, or a wall with a part on each side; parts are numbered by their place in the list.
+ *  A wall across ('u') or along ('t') the corridor stands at a share of the unit's box. */
+const roomNode = z.union([z.strictObject({ kind: z.enum(ROOMS) }), z.strictObject({ cut: z.enum(['u', 't']), at: z.number().min(0.02).max(0.98), a: z.int().min(1).max(62), b: z.int().min(1).max(62) })])
+export type RoomNode = z.infer<typeof roomNode>
+const share = z.number().min(-0.05).max(1.05)
+export const roomPlan = z.strictObject({
+  nodes: z.array(roomNode).min(1).max(63), // a flat list, so a request cannot nest without end
+  doors: z.array(z.strictObject({ x: share, y: share })).max(40).optional(), // none given: doors are placed automatically
+}).refine(p => { const used = p.nodes.flatMap((n, i) => 'cut' in n ? [n.a > i ? n.a : -1, n.b > i ? n.b : -1] : []); return used.length === p.nodes.length - 1 && new Set(used).size === used.length && used.every(i => i > 0 && i < p.nodes.length) }, { path: ['nodes'] })
+export type RoomPlan = z.infer<typeof roomPlan>
+const rooms = z.record(z.string().regex(/^\d{1,2}$/), roomPlan).optional() // by unit, counted from 0
 /** A group of floors that differs from the typical floor. `cover` is its share of the building's footprint, in percent. */
-export const floorGroup = z.strictObject({ from: z.int().min(1).max(199), to: z.int().min(1).max(199), cover: z.number().min(10).max(100), units: z.int().min(1).max(24), mix: unitMix })
+export const floorGroup = z.strictObject({ from: z.int().min(1).max(199), to: z.int().min(1).max(199), cover: z.number().min(10).max(100), units: z.int().min(1).max(24), mix: unitMix, arrange, rooms })
   .refine(g => g.from <= g.to, { path: ['to'] })
 export type FloorGroup = z.infer<typeof floorGroup>
 export const buildingInput = z.strictObject({
@@ -87,6 +105,11 @@ export const buildingInput = z.strictObject({
   bay: z.number().min(1).max(12), // distance between window centres
   style: z.enum(STYLES).optional(),
   mix: unitMix, // replaces `units` on typical floors
+  arrange, rooms,
+  coreAt: corePlace.optional(), // none: as near the middle as it fits
+  cores: z.array(corePlace).max(4).optional(), // further stair and lift cores
+  corridorAt: z.number().min(15).max(85).optional(), // percent of the floor on the first side of the corridor
+  crossings: z.array(z.number().min(0.02).max(0.98)).max(4).optional(), // corridors across the main one, as shares of its length
   groups: z.array(floorGroup).max(10).optional(), // where two overlap, the later one counts
 })
 export type BuildingInput = z.infer<typeof buildingInput>
@@ -115,6 +138,8 @@ export const emptyFinance = (): FinanceInput => ({ values: Object.fromEntries(MO
 export const proposalCreate = z.strictObject({ name, building: buildingInput })
 export const generateInput = z.strictObject({ names: z.strictObject({ max: name, premium: name, usage: name, court: name }) }) // names in the user's language
 export const proposalSave = z.strictObject({ name, building: buildingInput, version: z.int().positive(), useLatestPlot: z.boolean().default(false) })
+export const listQuery = z.object({ deleted: z.literal('1').optional() })
+export const removeInput = z.strictObject({ removed: z.boolean() })
 export const exportQuery = z.object({ format: z.enum(['dxf', 'ifc']) })
 export const financeSave = z.strictObject({ input: financeInput, version: z.int().min(0) })
 export const restoreInput = z.strictObject({ to: z.int().positive(), version: z.int().positive() })

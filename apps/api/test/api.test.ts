@@ -80,6 +80,7 @@ describe('permissions', () => {
     'GET /api/v1/roles': 'users:manage', 'POST /api/v1/roles': 'users:manage', 'PATCH /api/v1/roles/:id': 'users:manage',
     'GET /api/v1/projects': 'projects:view', 'POST /api/v1/projects': 'projects:edit', 'PATCH /api/v1/projects/:id': 'projects:edit',
     'GET /api/v1/projects/:id/site': 'designs:view', 'PUT /api/v1/projects/:id/site': 'designs:edit',
+    'POST /api/v1/projects/:id/removed': 'projects:edit', 'POST /api/v1/proposals/:id/removed': 'designs:edit',
     'GET /api/v1/notices': 'signed-in', 'POST /api/v1/notices/read': 'signed-in', 'PUT /api/v1/notices/settings': 'signed-in', 'GET /api/v1/dashboard': 'projects:view',
     'GET /api/v1/projects/:id/proposals': 'designs:view', 'POST /api/v1/projects/:id/proposals': 'designs:edit', 'POST /api/v1/projects/:id/generate': 'designs:edit',
     'GET /api/v1/proposals/:id': 'designs:view', 'PUT /api/v1/proposals/:id': 'designs:edit', 'GET /api/v1/proposals/:id/versions': 'designs:view', 'POST /api/v1/proposals/:id/restore': 'designs:edit', 'GET /api/v1/proposals/:id/export': 'designs:view',
@@ -290,6 +291,21 @@ describe('designs, money and approval', () => {
     const x = r.json()[0]
     expect((await call('PUT', '/api/v1/proposals/' + x.id, { as: 'Architect', body: { name: x.name, building: { ...x.building, floors: 3 }, version: 1 } })).json().origin).toBe('modified')
   })
+  test('deleting hides a design or project everywhere, and it can come back complete', async () => {
+    const remove = (url: string, removed: boolean, as = PM) => call('POST', url + '/removed', { as, body: { removed } }), list = async (url: string) => (await call('GET', url, { as: PM })).json().map((x: { id: string }) => x.id)
+    const code = { ...sample('BIN'), name: 'Bin' }, pr = (await call('POST', '/api/v1/projects', { as: PM, body: code })).json().id, here = '/api/v1/projects/' + pr
+    await call('PUT', here + '/site', { as: PM, body: { input: site, version: 0 } }); const d = (await call('POST', here + '/proposals', { as: PM, body: { name: 'Old one', building } })).json(), at = '/api/v1/proposals/' + d.id
+    expect((await remove(at, true, 'Read-Only User')).statusCode).toBe(403); expect((await remove(at, false)).statusCode).toBe(404); expect((await remove(at, true)).statusCode).toBe(200)
+    expect(await list(here + '/proposals')).toEqual([]); expect(await list(here + '/proposals?deleted=1')).toEqual([d.id]); expect((await call('GET', at, { as: PM })).statusCode).toBe(404)
+    for (const [m, url, body] of [['PUT', at, { name: 'xx', building, version: 1 }], ['POST', at + '/submit', { version: 1 }], ['GET', at + '/export?format=dxf', undefined]] as const) expect((await call(m, url, { as: PM, body })).statusCode, url).toBe(404)
+    expect((await remove(at, false)).statusCode).toBe(200); expect((await call('GET', at, { as: PM })).json()).toMatchObject({ version: 1, name: 'Old one' })
+    await call('POST', at + '/submit', { as: PM, body: { version: 1 } }); expect((await remove(at, true)).json()).toEqual({ error: 'under_review' }); expect((await remove(here, true)).json()).toEqual({ error: 'under_review' })
+    await call('POST', at + '/decision', { as: 'Reviewer', body: { decision: 'returned', comment: 'x', version: 1 } }); expect((await remove(here, true)).statusCode).toBe(200)
+    expect(await list('/api/v1/projects')).not.toContain(pr); expect(await list('/api/v1/dashboard')).not.toContain(pr); expect((await call('GET', here + '/site', { as: PM })).statusCode).toBe(404); expect(await lastAudit()).toMatchObject({ action: 'remove', entity: 'project' })
+    // its code is free again, so it cannot come back while another project uses it
+    const other = (await call('POST', '/api/v1/projects', { as: PM, body: code })).json().id; expect((await remove(here, false)).json()).toEqual({ error: 'duplicate' }); await remove('/api/v1/projects/' + other, true)
+    expect((await remove(here, false)).statusCode).toBe(200); expect(await list(here + '/proposals')).toEqual([d.id])
+  })
   test('files for AutoCAD and Revit, each download recorded', async () => {
     const get = (f: string) => call('GET', u('/export?format=' + f), { as: 'Read-Only User' })
     expect((await get('dxf')).body).toContain('MMG-UNIT'); expect((await get('ifc')).body).toContain('IFCBUILDINGSTOREY'); expect(await lastAudit()).toMatchObject({ action: 'export', entity: 'proposal', details: { after: { format: 'ifc' } } })
@@ -299,7 +315,7 @@ describe('designs, money and approval', () => {
     const mine = async (as: string) => (await call('GET', '/api/v1/notices', { as })).json() as { items: { kind: string; name: string; result: string | null; link: string }[]; unread: number; off: string[] }
     const has = async (as: string, kind: string) => (await mine(as)).items.filter(x => x.kind === kind).length
     expect(await has('Reviewer', 'approval_request')).toBeGreaterThan(0); expect(await has('Architect', 'approval_request')).toBe(0)
-    expect((await mine('Architect')).items.find(x => x.kind === 'decision')).toMatchObject({ name: 'Design A', result: 'approved', link: 'design/' + pid }); expect(await has('Financial Analyst', 'finance_changed')).toBe(0); expect(await has(PM, 'finance_changed')).toBeGreaterThan(0)
+    expect((await mine('Architect')).items.find(x => x.kind === 'decision' && x.result === 'approved')).toMatchObject({ name: 'Design A', result: 'approved', link: 'design/' + pid }); expect(await has('Financial Analyst', 'finance_changed')).toBe(0); expect(await has(PM, 'finance_changed')).toBeGreaterThan(0)
     expect((await mine(PM)).unread).toBeGreaterThan(0); await call('POST', '/api/v1/notices/read', { as: PM, body: {} }); expect((await mine(PM)).unread).toBe(0)
     const n = await has(PM, 'design_changed'); await call('PUT', '/api/v1/notices/settings', { as: PM, body: { off: ['design_changed'] } })
     const x = (await call('POST', `/api/v1/projects/${project}/proposals`, { as: 'Architect', body: { name: 'Quiet', building } })).json(); await call('PUT', '/api/v1/proposals/' + x.id, { as: 'Architect', body: { name: 'Quiet', building: { ...building, floors: 2 }, version: 1 } })
