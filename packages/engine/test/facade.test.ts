@@ -1,4 +1,4 @@
-import { STYLES, type SiteInput } from '@mmg/schema'
+import { buildingInput, STYLES, type SiteInput } from '@mmg/schema'
 import { expect, test } from 'vitest'
 import { buildModel, defaultBuilding, facade, MAX_PARAPET, MAX_PROJECTION, type Point } from '../index.ts'
 
@@ -21,4 +21,9 @@ test('facade parts stay on their wall and never change an area', () => {
 test('each style is different, and designs saved without one get the first', () => {
   const s = site(shapes[0]), b = defaultBuilding(s), m = buildModel(s, b), look = (style?: (typeof STYLES)[number]) => JSON.stringify(facade(m, { ...b, style }))
   expect(new Set(STYLES.map(look)).size).toBe(4); expect(look(undefined)).toBe(look('wesal'))
+})
+test('chosen colours and materials are checked, and change no part and no area', () => {
+  const s = site(shapes[0]), b = defaultBuilding(s), looks = { wesal: { brick: { color: '#aa3322', finish: 'stone' as const }, glass: { color: '#113355' } } }, c = { ...b, looks }
+  expect(buildingInput.safeParse(c).success).toBe(true); expect(buildModel(s, c).areas).toEqual(buildModel(s, b).areas); expect(facade(buildModel(s, c), c)).toEqual(facade(buildModel(s, b), b))
+  for (const bad of [{ wesal: { brick: { color: 'red' } } }, { wesal: { brick: { finish: 'gold' } } }, { wesal: { roof: { color: '#aa3322' } } }, { other: {} }]) expect(buildingInput.safeParse({ ...b, looks: bad }).success, JSON.stringify(bad)).toBe(false)
 })

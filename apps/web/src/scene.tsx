@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ROOM_COLOR, SPACE_COLOR } from './colors.ts'
+import { FACADE_COLOR, lookOf, ROOM_COLOR, SPACE_COLOR, WALL_COLOR } from './colors.ts'
 import { makeMaterials, sky } from './materials.ts'
 import { leaves, partShape, prism, solids } from './solid.ts'
 import { t } from './text.ts'
@@ -43,14 +43,21 @@ export default function Scene({ model, building, site, open, face }: { model: Mo
     const bins = new Map<THREE.Material, THREE.BufferGeometry[]>(), own = new Map<string, THREE.Material>()
     const add = (g: THREE.BufferGeometry, m: THREE.Material) => { const flat = g.index ? g.toNonIndexed() : g; if (flat !== g) g.dispose(); bins.has(m) ? bins.get(m)!.push(flat) : bins.set(m, [flat]) }
     const color = (c: string, o: THREE.MeshStandardMaterialParameters = {}) => { const key = c + JSON.stringify(o); if (!own.has(key)) { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, ...o }); m.userData.own = true; own.set(key, m) } return own.get(key)! }
+    /** A facade part as the user wants it; `plain` is what it is without a choice */
+    const chosen = (part: string, plain: THREE.Material) => {
+      const look = lookOf(building, part)
+      if (!look) return plain
+      if (!own.has(part)) { const m = (look.finish ? k.mats[look.finish === 'metal' ? 'steel' : look.finish] : plain).clone() as THREE.MeshStandardMaterial; m.color.set(look.color ?? (part === 'wall' ? WALL_COLOR : FACADE_COLOR[part as keyof typeof FACADE_COLOR])); m.userData.own = true; own.set(part, m) }
+      return own.get(part)!
+    }
     const styled = (building.style ?? 'wesal') !== 'plain', shown = model.floors.find(f => f.level === open), parts = solids(model, open, shown && floorPlans(shown, building, site.usage)), cut = open === null ? Infinity : model.floors.find(f => f.level === open)?.bottom ?? Infinity
     const skin = styled ? facade(model, building).filter(p => p.bottom < cut).map(p => p.bottom + p.height > cut ? { ...p, height: cut - p.bottom } : p).filter(p => p.material !== 'sign' || cut === Infinity) : []
     for (const p of parts) {
-      if (p.kind === 'glass' || p.kind === 'door') { if (!styled) add(p.geometry, p.kind === 'door' ? k.mats.wood : k.mats.glass); else p.geometry.dispose(); continue }
+      if (p.kind === 'glass' || p.kind === 'door') { if (!styled) add(p.geometry, p.kind === 'door' ? chosen('wood', k.mats.wood) : chosen('glass', k.mats.glass)); else p.geometry.dispose(); continue }
       if (p.level === open && p.kind !== 'partition' && !(p.kind in ROOM_COLOR)) k.group.add(new THREE.LineSegments(new THREE.EdgesGeometry(p.geometry, 30), new THREE.LineBasicMaterial({ color: '#1c1c1c' })))
-      add(p.geometry, p.kind === 'wall' || p.kind === 'slab' ? styled ? color('#57514b') : p.kind === 'wall' ? color('#efe6d2') : color('#c9a13e') : p.kind === 'basement' ? color('#9a9a9a', { transparent: true, opacity: 0.35 }) : color(p.kind === 'partition' ? '#efe9dc' : { ...ROOM_COLOR, ...SPACE_COLOR }[p.kind]))
+      add(p.geometry, p.kind === 'wall' || p.kind === 'slab' ? styled ? color('#57514b') : p.kind === 'wall' ? chosen('wall', color(WALL_COLOR)) : color('#c9a13e') : p.kind === 'basement' ? color('#9a9a9a', { transparent: true, opacity: 0.35 }) : color(p.kind === 'partition' ? '#efe9dc' : { ...ROOM_COLOR, ...SPACE_COLOR }[p.kind]))
     }
-    for (const p of skin) add(partShape(model, p), k.mats[p.material])
+    for (const p of skin) add(partShape(model, p), chosen(p.material, k.mats[p.material]))
 
     const pts = site.points as [number, number][], xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, reach = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
     const turn = pts.reduce((s, [x, y], i) => { const [a, b] = pts[(i + 1) % pts.length]; return s + x * b - a * y }, 0) < 0 ? -1 : 1

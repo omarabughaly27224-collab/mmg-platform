@@ -15,7 +15,7 @@ const speckle = (c: CanvasRenderingContext2D, n: number, rnd: () => number, coun
 
 export function makeMaterials() {
   const std = (color: string, roughness: number, metalness: number, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...o })
-  const concrete = paint(3, (c, n, r) => speckle(c, n, r, 5200, 0.045, 9, 4)), brick = paint(1, (c, n) => { for (let y = 0; y < n; y += 16) { c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(0, y, n, 3); c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, y + 3, n, 2) } }), wood = paint(1, (c, n, r) => speckle(c, n, r, 500, 0.16, 3, 120)), rough = paint(6, (c, n, r) => speckle(c, n, r, 5000, 0.13, 3, 3))
+  const concrete = paint(3, (c, n, r) => speckle(c, n, r, 5200, 0.045, 9, 4)), brick = paint(1, (c, n) => { for (let y = 0; y < n; y += 16) { c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(0, y, n, 3); c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, y + 3, n, 2) } }), wood = paint(1, (c, n, r) => speckle(c, n, r, 500, 0.16, 3, 120)), stone = paint(1.8, (c, n, r) => { speckle(c, n, r, 1500, 0.06, 7, 4); for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) { const u = x * n / 2 + y % 2 * n / 4, v = y * n / 4; c.fillStyle = `rgba(0,0,0,${r() * 0.13})`; c.fillRect(u, v, n / 2, n / 4); if (u + n / 2 > n) c.fillRect(u - n, v, n / 2, n / 4); c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(u, v, 3, n / 4); c.fillRect(0, v, n, 3) } }), rough = paint(6, (c, n, r) => speckle(c, n, r, 5000, 0.13, 3, 3))
   // A room seen through glass: bright ceiling, curtain at one side, furniture as dark shapes
   const room = paint(1, (c, n, r) => {
     const g = c.createLinearGradient(0, n, 0, 0); g.addColorStop(0, '#3a2413'); g.addColorStop(.35, '#8a5a2c'); g.addColorStop(.8, '#e0a45c'); g.addColorStop(.93, '#fff0cf'); g.addColorStop(1, '#c98f4b')
@@ -30,8 +30,10 @@ export function makeMaterials() {
     concrete: std(C.concrete, 0.85, 0, { map: concrete }), dark: std(C.dark, 0.5, 0.35), brick: std(C.brick, 0.75, 0.05, { map: brick }), wood: std(C.wood, 0.6, 0, { map: wood }), white: std(C.white, 0.4, 0), metal: std(C.metal, 0.4, 0.7),
     glass: std(C.glass, 0.07, 0.85, { envMapIntensity: 1.5 }), lit: std('#1d1510', 0.08, 0.5, { emissive: '#ffffff', emissiveMap: room, emissiveIntensity: 1 }), rail: std('#a9c4d4', 0.05, 0.4, { transparent: true, opacity: 0.35, depthWrite: false }),
     glow: std('#ffcf8a', 1, 0, { emissive: '#ffb347', emissiveIntensity: 3.2 }), green: std(C.green, 0.95, 0), sign: new THREE.MeshBasicMaterial({ map: logo, transparent: true, color: new THREE.Color(2.2, 1.75, 1.15), side: THREE.DoubleSide, toneMapped: false }),
+    // Surfaces a user can put on any part, together with concrete, brick and wood
+    smooth: std('#ffffff', 0.7, 0), stone: std('#ffffff', 0.8, 0, { map: stone }), steel: std('#ffffff', 0.35, 0.75),
     asphalt: std('#4b4c4f', 0.95, 0, { map: rough }), paving: std('#a5a099', 0.9, 0, { map: rough }), line: std('#e9e6da', 0.9, 0), trunk: std('#4a3626', 1, 0),
-  } satisfies Record<Material | 'asphalt' | 'paving' | 'line' | 'trunk', THREE.Material>
+  } satisfies Record<Material | 'smooth' | 'stone' | 'steel' | 'asphalt' | 'paving' | 'line' | 'trunk', THREE.Material>
 }
 /** Early evening: deep blue above, pale warm horizon */
 export function sky() {

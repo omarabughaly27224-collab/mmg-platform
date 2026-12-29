@@ -57,6 +57,14 @@ export type SiteInput = z.infer<typeof siteInput>
 
 /** Facade looks taken from MMG's own projects. Designs saved before this existed have none, and get the first one. */
 export const STYLES = ['wesal', 'azha', 'hub', 'plain'] as const
+/** Facade parts whose look can be chosen. `wall` is only in the plain style. */
+export const FACADE_PARTS = ['wall', 'concrete', 'brick', 'wood', 'dark', 'white', 'glass'] as const
+export type FacadePart = (typeof FACADE_PARTS)[number]
+export const FINISHES = ['smooth', 'concrete', 'stone', 'brick', 'wood', 'metal'] as const
+/** Colour and surface of facade parts, kept for each style. What is missing keeps the style's own look. */
+const look = z.strictObject({ color: z.string().regex(/^#[0-9a-f]{6}$/).optional(), finish: z.enum(FINISHES).optional() })
+export type Look = z.infer<typeof look>
+const looks = z.partialRecord(z.enum(STYLES), z.partialRecord(z.enum(FACADE_PARTS), look))
 export const GROUND_USES = ['units', 'shops', 'services'] as const
 /** Wanted area of each unit on a floor, in m². Real areas follow the space there is. */
 const unitMix = z.array(z.number().min(15).max(5000)).min(1).max(24).optional()
@@ -107,6 +115,7 @@ export const buildingInput = z.strictObject({
   windowHeight: z.number().min(0.5).max(6),
   bay: z.number().min(1).max(12), // distance between window centres
   style: z.enum(STYLES).optional(),
+  looks: looks.optional(),
   mix: unitMix, // replaces `units` on typical floors
   arrange, rooms,
   coreAt: corePlace.optional(), // none: as near the middle as it fits

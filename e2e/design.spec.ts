@@ -49,6 +49,12 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   // another facade look changes the picture and no area
   await page.getByLabel('افتح دورًا').selectOption(''); const area = await figure(page, 'NSA').textContent(), old = await parts()
   await page.getByLabel('طراز الواجهة').selectOption({ label: 'طراز 9Hub' }); await expect.poll(parts).not.toBe(old); await expect(figure(page, 'NSA')).toHaveText(area!)
+  // colours and materials belong to one style; the button brings its own look back
+  const color = page.getByLabel('لون الشرائح الرأسية'), own = await color.inputValue(), back = page.getByRole('button', { name: 'ارجع لألوان الطراز' }); await expect(back).toBeDisabled()
+  await color.fill('#aa3322'); await page.getByLabel('خامة الشرائح الرأسية').selectOption({ label: 'حجر' }); await expect(back).toBeEnabled()
+  await page.getByRole('tab', { name: 'الواجهة' }).click(); await expect(page.locator('svg.canvas rect[fill="#aa3322"]').first()).toBeAttached(); await page.getByRole('tab', { name: 'ثلاثي الأبعاد' }).click()
+  await page.getByLabel('طراز الواجهة').selectOption({ label: 'طراز وصال' }); await expect(color).toHaveValue(own); await page.getByLabel('طراز الواجهة').selectOption({ label: 'طراز 9Hub' }); await expect(color).toHaveValue('#aa3322')
+  await back.click(); await expect(color).toHaveValue(own); await color.fill('#aa3322')
 
   // units of different sizes, and a smaller top floor; both change the figures at once
   await page.getByLabel('كل وحدة بمساحة مختلفة', { exact: true }).check(); const first = await page.getByLabel('المطلوب (م²) 1', { exact: true }).inputValue()
@@ -87,7 +93,7 @@ test('generate, simulate, change, compare, price and approve', async ({ page }) 
   await page.getByRole('button', { name: 'حفظ', exact: true }).click()
   await expect(page.getByText('الإصدار 2.')).toBeVisible()
   for (const [button, mark] of [['تنزيل DXF لأوتوكاد', 'MMG-UNIT'], ['تنزيل IFC لريفيت', 'IFCSPACE']]) { const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]); expect(readFileSync(await file.path(), 'utf8')).toContain(mark) }
-  await page.getByRole('tab', { name: 'الإصدارات' }).click(); await expect(page.getByText('أدوار فوق الأرض: 5 ← 4')).toBeVisible()
+  await page.getByRole('tab', { name: 'الإصدارات' }).click(); await expect(page.getByText('أدوار فوق الأرض: 5 ← 4')).toBeVisible(); await expect(page.getByText('ألوان وخامات الواجهة').first()).toBeVisible()
   const link = page.url()
 
   await as('fin'); await page.goto(link); await page.reload()
